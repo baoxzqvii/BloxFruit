@@ -6,13 +6,17 @@
 
 -- ===== RealKid UI (load tu CDN, giong loader cua RealKid) =====
 local RealKidUI
-do
+for _ = 1, 6 do
 	local ok, lib = pcall(function()
 		return loadstring(game:HttpGet("https://cdnrealkidhub.pages.dev/UINIU.LUA"))()
 	end)
-	assert(ok and lib, "[Kaitun Fruit] Không tải được RealKid UI (kiểm tra mạng / CDN)")
-	RealKidUI = lib
+	if ok and lib then
+		RealKidUI = lib
+		break
+	end
+	task.wait(2)
 end
+assert(RealKidUI, "[Kaitun Fruit] Không tải được RealKid UI (kiểm tra mạng / CDN)")
 
 -- ===== Kaitun Fruit logic =====
 -- ============================================================
@@ -33,9 +37,11 @@ local plr = Players.LocalPlayer
 
 local HOP_FRUIT = "Fruit (tìm trái)"
 local HOP_CHANCE = "Server khả năng cao có trái"
-local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE }
+local HOP_RANDOM = "Server ngẫu nhiên"
+local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_RANDOM }
 local HOP_API = "https://kasumi-servers.kasumi-hub.workers.dev"
 local REZHUB_API = "https://rezhub.tech/api/v1/data/recent"
+local DEFAULT_SCRIPT_URL = "https://raw.githubusercontent.com/baoxzqvii/BloxFruit/refs/heads/main/KaitunFruit_Slim.lua"
 local HARVEST_NATURAL = "Fruit spawn tự nhiên"
 local HARVEST_DROPPED = "Fruit không tự nhiên"
 local HARVEST_BOTH = "Cả hai"
@@ -271,7 +277,6 @@ local recentSet = {}
 local fruitList = nil
 local fruitListAt = 0
 local uptimeWarned = false
-local reloadWarned = false
 local ignoredFruits = {}
 local harvestSeenAt = nil
 
@@ -1188,7 +1193,7 @@ local function fruitCycleInfo(uptime)
 	return uptime % interval, interval
 end
 
--- Kha nang cao co trai: 0-25 phut dau chu ky (sau moc spawn, truoc khi despawn)
+-- Kha nang cao co trai: 0-25 phut dau moi gio uptime (1h, 2h, 3h... + vai phut)
 local function isFruitChanceWindow(uptime)
 	local rem = fruitCycleInfo(uptime)
 	return rem ~= nil and rem <= 1500
@@ -1199,12 +1204,13 @@ local function fruitCycleText(uptime)
 	if rem == nil then
 		return "?"
 	end
-	return string.format(
-		"%dm/%dm%s",
-		math.floor(rem / 60),
-		math.floor(interval / 60),
-		rem <= 1500 and " (trong khung)" or ""
-	)
+	local remM = math.floor(rem / 60)
+	local intM = math.floor(interval / 60)
+	if rem <= 1500 then
+		return string.format("%dm/%dm (trong khung)", remM, intM)
+	end
+	local toNext = math.max(0, math.floor((interval - rem) / 60))
+	return string.format("%dm/%dm (còn %dm tới mốc spawn)", remM, intM, toNext)
 end
 
 local function addServer(dst, id, info)
@@ -1590,12 +1596,9 @@ local function queueReload()
 	if not state.AutoLoad then
 		return
 	end
-	if state.ScriptUrl == "" then
-		if not reloadWarned then
-			reloadWarned = true
-			notifyUI("Auto Load Script", "Cần nhập Script URL để tự chạy lại sau khi hop", "Warn")
-		end
-		return
+	local url = state.ScriptUrl
+	if url == "" then
+		url = DEFAULT_SCRIPT_URL
 	end
 	local fn
 	if type(queue_on_teleport) == "function" then
@@ -1608,8 +1611,21 @@ local function queueReload()
 	if not fn then
 		return
 	end
-	local code = "repeat task.wait() until game:IsLoaded(); loadstring(game:HttpGet("
-		.. string.format("%q", state.ScriptUrl) .. "))()"
+	local code = table.concat({
+		"repeat task.wait() until game:IsLoaded()",
+		"task.wait(2)",
+		"if getgenv().KaitunFruitAutoLoaded then return end",
+		"getgenv().KaitunFruitAutoLoaded = true",
+		"for _ = 1, 6 do",
+		"	local ok, src = pcall(function() return game:HttpGet(" .. string.format("%q", url) .. ") end)",
+		"	if ok and type(src) == \"string\" and #src > 100 then",
+		"		local chunk = loadstring(src)",
+		"		if chunk then chunk() return end",
+		"	end",
+		"	task.wait(2)",
+		"end",
+		"getgenv().KaitunFruitAutoLoaded = nil",
+	}, "\n")
 	pcall(function()
 		fn(code)
 	end)
@@ -2196,7 +2212,7 @@ hopSec:Dropdown({
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": server rezhub báo có trái (lọc theo độ hiếm đã chọn), fallback Kasumi. " .. HOP_CHANCE .. ": server đang trong 25 phút đầu chu kỳ spawn (~1h/45p; uptime vài chục giờ vẫn bình thường, chỉ tính phần dư)." })
+hopSec:Label({ Name = HOP_FRUIT .. ": server rezhub báo có trái (lọc theo độ hiếm đã chọn), fallback Kasumi. " .. HOP_CHANCE .. ": server có uptime 1h, 2h, 3h... + tối đa 25 phút (trái chưa despawn). " .. HOP_RANDOM .. ": hop server bất kỳ còn chỗ." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
@@ -2391,9 +2407,8 @@ reloadSec:Toggle({
 	Default = state.AutoLoad,
 	Callback = function(v)
 		state.AutoLoad = v
-		reloadWarned = false
-		if v and state.ScriptUrl == "" then
-			notifyUI("Auto Load Script", "Nhập Script URL bên dưới để tự chạy lại sau khi hop", "Warn")
+		if v then
+			notifyUI("Auto Load Script", "Đã bật. Để trống URL sẽ dùng bản Slim mặc định", "Info")
 		end
 		save()
 	end,
@@ -2401,15 +2416,14 @@ reloadSec:Toggle({
 reloadSec:Textbox({
 	Name = "Script URL",
 	Default = state.ScriptUrl,
-	Placeholder = "https://... (tùy chọn)",
+	Placeholder = DEFAULT_SCRIPT_URL,
 	Callback = function(v)
 		state.ScriptUrl = tostring(v or ""):match("^%s*(.-)%s*$")
-		reloadWarned = false
 		save()
 	end,
 })
 reloadSec:Label({
-	Name = "Bật Auto Load + nhập Script URL để tự chạy lại sau hop. Để trống thì dùng auto-execute của executor.",
+	Name = "Chỉ cần bật Auto Load Script. Để trống URL = tự dùng bản Slim trên GitHub; nhập URL nếu muốn chạy bản khác.",
 })
 
 local miscSec = scriptTab:Section("Khác")
@@ -2751,4 +2765,3 @@ if state.Kaitun then
 else
 	notifyUI("Kaitun Fruit", "Vào tab Kaitun để bật", "Info")
 end
-
