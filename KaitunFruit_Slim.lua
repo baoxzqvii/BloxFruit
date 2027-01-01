@@ -35,6 +35,7 @@ local HOP_FRUIT = "Fruit (tìm trái)"
 local HOP_CHANCE = "Server khả năng cao có trái"
 local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE }
 local HOP_API = "https://kasumi-servers.kasumi-hub.workers.dev"
+local REZHUB_API = "https://rezhub.tech/api/v1/data/recent"
 local HARVEST_NATURAL = "Fruit spawn tự nhiên"
 local HARVEST_DROPPED = "Fruit không tự nhiên"
 local HARVEST_BOTH = "Cả hai"
@@ -817,6 +818,26 @@ local function hasHarvestFruit()
 	return false
 end
 
+-- Rezhub API bao ten trai (Blade Fruit, Ice Fruit...) nhung khong noi ro
+-- natural hay do nguoi choi vut ra -> chi loc do hiem, loai trai check sau khi join.
+local function rezhubMatches(s)
+	local mode = state.HarvestType or HARVEST_BOTH
+	if mode == HARVEST_NATURAL then
+		return true
+	end
+	local rarities = type(state.DropRarities) == "table" and state.DropRarities or {}
+	for _, fruitName in ipairs(s.fruitNames or {}) do
+		if isNaturalFruitName(fruitName) then
+			if mode ~= HARVEST_DROPPED then
+				return true
+			end
+		elseif table.find(rarities, getRarity(fruitName)) then
+			return true
+		end
+	end
+	return false
+end
+
 local function findNearestFruit()
 	local _, hrp = characterParts()
 	if not hrp then
@@ -1153,15 +1174,37 @@ local function getServerUptime()
 end
 
 -- Theo wiki: trai spawn ~1h (ngay thuong) / 45p (cuoi tuan), ton tai 20-25p.
--- Server dang trong khung 0-25p sau moc spawn (hoac 5p truoc moc) la kha nang cao co trai.
-local function isFruitChanceWindow(uptime)
-	if type(uptime) ~= "number" then
-		return false
-	end
+-- Uptime server co the vai chuc gio -> chi dung phan du (rem) trong chu ky.
+local function fruitInterval()
 	local wday = tonumber(os.date("!%w")) or 1
-	local interval = (wday == 0 or wday == 6) and 2700 or 3600
-	local rem = uptime % interval
-	return rem <= 1500 or rem >= interval - 300
+	return (wday == 0 or wday == 6) and 2700 or 3600
+end
+
+local function fruitCycleInfo(uptime)
+	if type(uptime) ~= "number" or uptime < 0 then
+		return nil, nil
+	end
+	local interval = fruitInterval()
+	return uptime % interval, interval
+end
+
+-- Kha nang cao co trai: 0-25 phut dau chu ky (sau moc spawn, truoc khi despawn)
+local function isFruitChanceWindow(uptime)
+	local rem = fruitCycleInfo(uptime)
+	return rem ~= nil and rem <= 1500
+end
+
+local function fruitCycleText(uptime)
+	local rem, interval = fruitCycleInfo(uptime)
+	if rem == nil then
+		return "?"
+	end
+	return string.format(
+		"%dm/%dm%s",
+		math.floor(rem / 60),
+		math.floor(interval / 60),
+		rem <= 1500 and " (trong khung)" or ""
+	)
 end
 
 local function addServer(dst, id, info)
@@ -1215,7 +1258,7 @@ local function fetchServers()
 			if #list > 0 then
 				break
 			end
-			task.wait(3)
+			task.wait(1)
 		end
 		if #list == 0 then
 			for page = 1, 4 do
@@ -1364,31 +1407,116 @@ local function hopApiServers(target, soon)
 	return list
 end
 
+-- Rezhub API: server dang co trai + ten trai (jobId that, teleport qua __ServerBrowser)
+local function splitFruitNames(name)
+	local out = {}
+	if type(name) ~= "string" then
+		return out
+	end
+	for part in string.gmatch(name, "([^,]+)") do
+		local n = part:match("^%s*(.-)%s*$")
+		if n ~= "" then
+			out[#out + 1] = n
+		end
+	end
+	return out
+end
+
+local function fetchRezhubFruits()
+	if not requestFn then
+		return nil
+	end
+	local url = REZHUB_API .. "?placeId=" .. tostring(game.PlaceId)
+		.. "&category=blox-fruit&limit=500"
+	local ok, res = pcall(function()
+		return requestFn({
+			Url = url,
+			Method = "GET",
+			Headers = { ["Accept"] = "application/json" },
+		})
+	end)
+	if not ok or type(res) ~= "table" or (type(res.Body) ~= "string" and type(res.Body) ~= "table") then
+		return nil
+	end
+	local data
+	if type(res.Body) == "table" then
+		data = res.Body
+	else
+		local ok2, decoded = pcall(function()
+			return HttpService:JSONDecode(res.Body)
+		end)
+		if not ok2 then
+			return nil
+		end
+		data = decoded
+	end
+	if type(data) ~= "table" or type(data.data) ~= "table" then
+		return nil
+	end
+	local cutoff = os.date("!%Y-%m-%dT%H:%M:%S", os.time() - 1200)
+	local list = {}
+	for _, e in ipairs(data.data) do
+		if type(e) == "table"
+			and e.category == "blox-fruit"
+			and type(e.jobId) == "string"
+			and tostring(e.placeId) == tostring(game.PlaceId) then
+			local createdAt = type(e.createdAt) == "string" and e.createdAt or ""
+			if createdAt == "" or createdAt >= cutoff then
+				local playing, maxPlayers = 0, 12
+				local a, b = tostring(e.players or ""):match("(%d+)%s*/%s*(%d+)")
+				if a then
+					playing, maxPlayers = tonumber(a), tonumber(b)
+				end
+				list[#list + 1] = {
+					id = e.jobId,
+					playing = playing,
+					maxPlayers = maxPlayers,
+					createdAt = createdAt,
+					fruitNames = splitFruitNames(e.name),
+				}
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.createdAt > b.createdAt
+	end)
+	return list
+end
+
 local function filterCandidates(list, includeRecent)
-	local strict = {}
-	local relaxed = {}
+	local out = {}
 	local maxP = tonumber(state.MaxPlayers) or 12
 	for _, s in ipairs(list or {}) do
 		local playing = tonumber(s.playing) or 0
 		local maxPlayers = tonumber(s.maxPlayers) or 12
 		if s.id ~= game.JobId and playing < maxPlayers and playing <= maxP
 			and (includeRecent or not recentSet[s.id]) then
-			relaxed[#relaxed + 1] = s
-			-- uu tien server con it nhat 2 slot (nhu farmfruit)
-			if playing <= maxPlayers - 2 then
-				strict[#strict + 1] = s
-			end
+			out[#out + 1] = s
 		end
 	end
-	if #strict > 0 then
-		return strict
-	end
-	return relaxed
+	return out
 end
 
 local function pickServer()
-	-- Loai Fruit: hoi API Kasumi target "Fruits", neu rong thu "AllFruits" (ten target RealKid dung)
+	-- Loai Fruit: uu tien rezhub (co ten trai + jobId that), roi Kasumi
 	if state.HopMode == HOP_FRUIT then
+		local rezhub = fetchRezhubFruits()
+		if rezhub and #rezhub > 0 then
+			local matched = {}
+			for _, s in ipairs(rezhub) do
+				if rezhubMatches(s) then
+					matched[#matched + 1] = s
+				end
+			end
+			local pool = filterCandidates(matched, false)
+			if #pool == 0 then
+				pool = filterCandidates(matched, true)
+			end
+			if #pool > 0 then
+				return pool[1]
+			end
+		end
+
 		local apiList = hopApiServers("Fruits", false)
 		if not (apiList and #apiList > 0) then
 			apiList = hopApiServers("AllFruits", false)
@@ -1422,11 +1550,13 @@ local function pickServer()
 		end
 		if apiList and #apiList > 0 then
 			local nowUnix = os.time()
+			local oldest = nowUnix - 7 * 86400
 			local matched = {}
 			for _, s in ipairs(apiList) do
-				if s.startedAt then
-					local uptime = nowUnix - s.startedAt
-					if uptime >= 0 and isFruitChanceWindow(uptime) then
+				local startedAt = s.startedAt
+				if startedAt and startedAt <= nowUnix and startedAt >= oldest then
+					local uptime = nowUnix - startedAt
+					if isFruitChanceWindow(uptime) then
 						matched[#matched + 1] = s
 					end
 				end
@@ -2066,7 +2196,7 @@ hopSec:Dropdown({
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": server Kasumi báo có trái, đúng loại trái đã chọn ở tab Kaitun. " .. HOP_CHANCE .. ": server đang trong khung giờ trái hay spawn (~1h/45p, sống 20-25p)." })
+hopSec:Label({ Name = HOP_FRUIT .. ": server rezhub báo có trái (lọc theo độ hiếm đã chọn), fallback Kasumi. " .. HOP_CHANCE .. ": server đang trong 25 phút đầu chu kỳ spawn (~1h/45p; uptime vài chục giờ vẫn bình thường, chỉ tính phần dư)." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
@@ -2541,7 +2671,7 @@ task.spawn(function()
 							end
 						elseif not isFruitChanceWindow(uptime) then
 							shouldHop = true
-							reason = "ngoài khung giờ trái hay spawn (" .. formatUptime(uptime) .. ")"
+							reason = "ngoài khung trái (" .. fruitCycleText(uptime) .. ")"
 						end
 					end
 				if not shouldHop and state.HopWhenEmpty and now - lastFruitSeen >= state.HopAfterNoFruit then
@@ -2562,11 +2692,11 @@ task.spawn(function()
 		task.wait(1)
 		if statusLabel then
 			statusLabel:Set(string.format(
-				"Trạng thái: %s | Đã nhặt: %d | Trái trong ba lô: %d | Uptime: %s",
+				"Trạng thái: %s | Đã nhặt: %d | Trái trong ba lô: %d | Chu kỳ trái: %s",
 				state.Kaitun and "đang chạy" or "đã tắt",
 				collected,
 				countFruitTools(),
-				formatUptime(getServerUptime())
+				fruitCycleText(getServerUptime())
 			))
 		end
 	end
@@ -2580,8 +2710,7 @@ task.spawn(function()
 			local uptime = getServerUptime()
 			local lines = {
 				"Job ID: " .. (game.JobId ~= "" and game.JobId or "?"),
-				"Uptime: " .. formatUptime(uptime),
-				"Khung giờ trái: " .. (isFruitChanceWindow(uptime) and "đang trong khung" or "ngoài khung"),
+				"Chu kỳ trái: " .. fruitCycleText(uptime),
 				"Người chơi: " .. tostring(#Players:GetPlayers()),
 				"Loại hop: " .. tostring(state.HopMode),
 			}
@@ -2611,17 +2740,6 @@ plr.Idled:Connect(function()
 	end)
 end)
 
-pcall(function()
-	TeleportService.TeleportInitFailed:Connect(function(player, result, message)
-		if player ~= plr then
-			return
-		end
-		hopping = false
-		lastHopAttempt = 0
-		notifyUI("Hop", "Teleport thất bại: " .. tostring(message), "Warn")
-	end)
-end)
-
 setStatus(state.Kaitun and "Đang chạy" or "Đã tắt")
 if state.Kaitun then
 	notifyUI("Kaitun Fruit", "Đã khôi phục cấu hình và đang chạy", "Info")
@@ -2633,3 +2751,4 @@ if state.Kaitun then
 else
 	notifyUI("Kaitun Fruit", "Vào tab Kaitun để bật", "Info")
 end
+
