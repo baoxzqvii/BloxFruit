@@ -1,0 +1,2635 @@
+--[[
+	Kaitun Fruit for Blox Fruits
+	UI: RealKid UINIU (load tu CDN)
+	Chay bang executor, mo tab Kaitun de bat.
+--]]
+
+-- ===== RealKid UI (load tu CDN, giong loader cua RealKid) =====
+local RealKidUI
+do
+	local ok, lib = pcall(function()
+		return loadstring(game:HttpGet("https://cdnrealkidhub.pages.dev/UINIU.LUA"))()
+	end)
+	assert(ok and lib, "[Kaitun Fruit] Không tải được RealKid UI (kiểm tra mạng / CDN)")
+	RealKidUI = lib
+end
+
+-- ===== Kaitun Fruit logic =====
+-- ============================================================
+--  Kaitun Fruit for Blox Fruits
+--  UI: RealKid UINIU (load tu CDN)
+--  Logic tham khao: 01_RealKidHub_BloxFruits.lua / 02_AnhDoMixi / 09_RealKidHop
+-- ============================================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local VirtualUser = game:GetService("VirtualUser")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local RunService = game:GetService("RunService")
+local plr = Players.LocalPlayer
+
+local HOP_FRUIT = "Fruit (tìm trái)"
+local HOP_CHANCE = "Server khả năng cao có trái"
+local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE }
+local HOP_API = "https://kasumi-servers.kasumi-hub.workers.dev"
+local HARVEST_NATURAL = "Fruit spawn tự nhiên"
+local HARVEST_DROPPED = "Fruit không tự nhiên"
+local HARVEST_BOTH = "Cả hai"
+local HARVEST_OPTIONS = { HARVEST_BOTH, HARVEST_NATURAL, HARVEST_DROPPED }
+local OLD_HOP_4H = "Server gần 4 hour"
+local TEAM_OPTIONS = { "Pirates", "Marines" }
+local WEAPON_OPTIONS = { "Melee", "Blox Fruit", "Sword", "Gun" }
+local PIRATE_RAID_CENTER = Vector3.new(-5077.81, 314.8, -2982.93)
+local FACTORY_POINT = Vector3.new(448.46756, 204.356781, -441.389252)
+local PIRATE_RAID_MOBS = {
+	["Galley Pirate"] = true, ["Swan Pirate"] = true, ["Galley Captain"] = true,
+	["Raider"] = true, ["Mercenary"] = true, ["Vampire"] = true, ["Zombie"] = true,
+	["Snow Trooper"] = true, ["Winter Warrior"] = true, ["Lab Subordinate"] = true,
+	["Horned Warrior"] = true, ["Magma Ninja"] = true, ["Lava Pirate"] = true,
+	["Ship Deckhand"] = true, ["Ship Engineer"] = true, ["Ship Steward"] = true,
+	["Ship Officer"] = true, ["Arctic Warrior"] = true, ["Snow Lurker"] = true,
+	["Sea Soldier"] = true, ["Water Fighter"] = true,
+}
+local RARITY_ORDER = { "Common", "Uncommon", "Rare", "Legendary", "Mythical" }
+local FRUIT_NAMES = {
+	"Rocket", "Spin", "Blade", "Spring", "Bomb", "Smoke", "Spike", "Flame",
+	"Falcon", "Ice", "Sand", "Dark", "Diamond", "Light", "Rubber", "Barrier",
+	"Magma", "Door", "Chop", "String", "Revolver", "Ghost", "Rumble", "Quake",
+	"Buddha", "Love", "Spider", "Sound", "Phoenix", "Portal", "Pain", "Blizzard",
+	"Gravity", "Dough", "Shadow", "Venom", "Control", "Gas", "Yeti", "T-Rex",
+	"Mammoth", "Dragon", "Leopard", "Kitsune", "Spirit",
+}
+local RARITY_COLOR = {
+	Common = 0x9AA0A6,
+	Uncommon = 0x4CAF50,
+	Rare = 0x2196F3,
+	Legendary = 0xFFB300,
+	Mythical = 0xB39DDB,
+	Unknown = 0x607D8B,
+}
+
+-- Dung khi khong require duoc module FruitInfo cua game (chi la fallback)
+local FALLBACK_RARITY = {
+	Rocket = "Common", Spin = "Common", Blade = "Common", Spring = "Common",
+	Bomb = "Common", Smoke = "Common", Spike = "Common", Flame = "Common",
+	Falcon = "Uncommon", Ice = "Uncommon", Sand = "Uncommon", Dark = "Uncommon",
+	Diamond = "Uncommon", Light = "Uncommon", Rubber = "Uncommon", Barrier = "Uncommon",
+	Magma = "Uncommon", Door = "Uncommon", Chop = "Uncommon",
+	String = "Rare", Revolver = "Rare", Ghost = "Rare", Rumble = "Rare", Quake = "Rare",
+	Buddha = "Rare", Love = "Rare", Spider = "Rare", Sound = "Rare", Phoenix = "Rare",
+	Portal = "Rare", Pain = "Rare", Blizzard = "Rare",
+	Gravity = "Legendary", Dough = "Legendary", Shadow = "Legendary", Venom = "Legendary",
+	Control = "Legendary", Gas = "Legendary", Yeti = "Legendary", ["T-Rex"] = "Legendary",
+	Mammoth = "Legendary",
+	Dragon = "Mythical", Leopard = "Mythical", Kitsune = "Mythical", Spirit = "Mythical",
+}
+
+local CFG_FILE = "KaitunFruit_Config.json"
+local AVATAR = "https://tr.rbxcdn.com/180DAY-d5470ba3b1b29648c7ac8e16fb89ce36/150/150/Image/Png/noFilter"
+
+local DEFAULTS = {
+	ConfigVersion = 3,
+	Kaitun = false,
+	AutoFind = true,
+	TweenSpeed = 200,
+	AutoStore = true,
+	AutoRandom = false,
+	RandomInterval = 300,
+	AutoTeam = false,
+	Team = "Pirates",
+	StopOnFruit = false,
+	StopFruits = { "Dragon", "Leopard", "Kitsune" },
+	AutoHop = true,
+	HopMode = HOP_FRUIT,
+	HopWhenEmpty = true,
+	HarvestType = HARVEST_BOTH,
+	DropRarities = { "Common", "Uncommon", "Rare", "Legendary", "Mythical" },
+	HopAfterNoFruit = 5,
+	LoadWait = 12,
+	MaxPlayers = 12,
+	AutoLoad = false,
+	ScriptUrl = "",
+	AutoPirateRaid = false,
+	AutoFactoryRaid = false,
+	WeaponType = "Melee",
+	FastAttack = true,
+	NotifyRaid = true,
+	AttackDelay = 0.1,
+	WebhookUrl = "",
+	NotifyFruit = true,
+	NotifyStore = true,
+	NotifyHop = true,
+	Rarities = { "Legendary", "Mythical" },
+	NotifyUI = true,
+	AntiAfk = true,
+	RecentServers = {},
+}
+
+local state = {}
+for k, v in pairs(DEFAULTS) do
+	if type(v) == "table" then
+		state[k] = table.clone(v)
+	else
+		state[k] = v
+	end
+end
+
+local function loadConfig()
+	if not (isfile and readfile) then
+		return
+	end
+	local ok, raw = pcall(function()
+		return readfile(CFG_FILE)
+	end)
+	if not ok or type(raw) ~= "string" or raw == "" then
+		return
+	end
+	local ok2, data = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not ok2 or type(data) ~= "table" then
+		return
+	end
+	for k, def in pairs(DEFAULTS) do
+		local val = data[k]
+		if type(def) == "table" then
+			if type(val) == "table" then
+				if k == "Rarities" or k == "RecentServers" or k == "StopFruits" or k == "DropRarities" then
+					local clean = {}
+					for _, item in ipairs(val) do
+						if type(item) == "string" then
+							clean[#clean + 1] = item
+						end
+					end
+					state[k] = clean
+				end
+			end
+		elseif type(val) == type(def) then
+			state[k] = val
+		end
+	end
+	local loadedVersion = tonumber(data.ConfigVersion) or 0
+	state.ConfigVersion = 3
+	-- migrate config cu: tween 200, cho hop 5s
+	if loadedVersion < 2 then
+		state.TweenSpeed = 200
+		state.HopAfterNoFruit = 5
+	end
+	if loadedVersion < 3 and data.NaturalFruitOnly == true then
+		state.HarvestType = HARVEST_NATURAL
+	end
+	if state.HopMode == OLD_HOP_4H then
+		state.HopMode = HOP_CHANCE
+	end
+	if not table.find(HOP_OPTIONS, state.HopMode) then
+		state.HopMode = HOP_FRUIT
+	end
+	if not table.find(HARVEST_OPTIONS, state.HarvestType) then
+		state.HarvestType = HARVEST_BOTH
+	end
+	if not table.find(TEAM_OPTIONS, state.Team) then
+		state.Team = "Pirates"
+	end
+	if not table.find(WEAPON_OPTIONS, state.WeaponType) then
+		state.WeaponType = "Melee"
+	end
+	local cleanRarities = {}
+	for _, r in ipairs(state.Rarities or {}) do
+		if table.find(RARITY_ORDER, r) then
+			table.insert(cleanRarities, r)
+		end
+	end
+	state.Rarities = cleanRarities
+	local cleanDrop = {}
+	for _, r in ipairs(state.DropRarities or {}) do
+		if table.find(RARITY_ORDER, r) then
+			table.insert(cleanDrop, r)
+		end
+	end
+	state.DropRarities = cleanDrop
+	local cleanStops = {}
+	for _, name in ipairs(state.StopFruits or {}) do
+		if type(name) == "string" and name ~= "" then
+			cleanStops[#cleanStops + 1] = name
+		end
+	end
+	state.StopFruits = cleanStops
+	-- giong RealKid: team luu o getgenv().Team
+	local env = type(getgenv) == "function" and getgenv() or nil
+	if type(env) == "table" then
+		env.Team = state.Team
+	end
+end
+
+loadConfig()
+do
+	local env = type(getgenv) == "function" and getgenv() or nil
+	if type(env) == "table" then
+		env.Team = state.Team
+	end
+end
+
+local saveToken = 0
+local function saveNow()
+	saveToken = saveToken + 1
+	if not writefile then
+		return
+	end
+	pcall(function()
+		writefile(CFG_FILE, HttpService:JSONEncode(state))
+	end)
+end
+
+local function save()
+	saveToken = saveToken + 1
+	local mine = saveToken
+	task.delay(1, function()
+		if mine == saveToken then
+			saveNow()
+		end
+	end)
+end
+
+local Window
+local webhookStatus
+local lastStatusText
+local lock = false
+local lastFruitSeen = os.clock()
+local sessionStart = os.clock()
+local collected = 0
+local hopping = false
+local lastHopAttempt = 0
+local lastHopWarn = 0
+local randomNext = 0
+local lastErrorNotify = 0
+local raidNotifyAt = { ["Pirate Raid"] = 0, ["Factory Raid"] = 0 }
+local recentSet = {}
+local fruitList = nil
+local fruitListAt = 0
+local uptimeWarned = false
+local reloadWarned = false
+local ignoredFruits = {}
+local harvestSeenAt = nil
+
+for _, id in ipairs(state.RecentServers or {}) do
+	recentSet[id] = true
+end
+
+-- ============================================================
+-- Helpers
+-- ============================================================
+
+local function formatUptime(sec)
+	if type(sec) ~= "number" then
+		return "?"
+	end
+	local h = math.floor(sec / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	if h > 0 then
+		return h .. "h " .. m .. "m"
+	end
+	return m .. "m"
+end
+
+local function seaName()
+	local id = game.PlaceId
+	if id == 2753915549 or id == 85211729168715 then
+		return "Sea 1"
+	elseif id == 4442272183 or id == 79091703265657 then
+		return "Sea 2"
+	elseif id == 7449423635 or id == 100117331123089 then
+		return "Sea 3"
+	end
+	return "Sea ?"
+end
+
+local function notifyUI(title, content, kind)
+	if not state.NotifyUI or not Window or not Window.Alive then
+		return
+	end
+	pcall(function()
+		Window:Notify({
+			Title = title,
+			Content = tostring(content),
+			Type = kind or "Info",
+			Duration = 3.5,
+		})
+	end)
+end
+
+local function setStatus(text)
+	if text == lastStatusText then
+		return
+	end
+	lastStatusText = text
+	if Window and Window.Alive then
+		pcall(function()
+			Window:SetStatus("kaitun", text)
+		end)
+	end
+end
+
+local function mutedError(msg)
+	local now = os.clock()
+	if now - lastErrorNotify > 20 then
+		lastErrorNotify = now
+		notifyUI("Lỗi Kaitun", tostring(msg), "Error")
+	end
+end
+
+local function resolveRequest()
+	if type(request) == "function" then
+		return request
+	end
+	if type(http_request) == "function" then
+		return http_request
+	end
+	if type(syn) == "table" and type(syn.request) == "function" then
+		return syn.request
+	end
+	if type(http) == "table" and type(http.request) == "function" then
+		return http.request
+	end
+	return nil
+end
+local requestFn = resolveRequest()
+
+local function sendEmbed(title, desc, color, fields)
+	if state.WebhookUrl == "" then
+		return false, "Chưa nhập webhook URL"
+	end
+	if not requestFn then
+		return false, "Executor không hỗ trợ request"
+	end
+	local payload = {
+		username = "Kaitun Fruit",
+		avatar_url = AVATAR,
+		embeds = { {
+			title = title,
+			description = desc or "",
+			color = color or 0x7C60F6,
+			fields = fields or {},
+			footer = { text = "Kaitun Fruit • Blox Fruits" },
+			timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			thumbnail = { url = AVATAR },
+		} },
+		allowed_mentions = { parse = {} },
+	}
+	local body = HttpService:JSONEncode(payload)
+	local ok, res = pcall(function()
+		return requestFn({
+			Url = state.WebhookUrl,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = body,
+		})
+	end)
+	if not ok then
+		return false, tostring(res)
+	end
+	local code = type(res) == "table" and tonumber(res.StatusCode) or nil
+	if code == 204 or code == 200 then
+		return true, code
+	end
+	return false, code and ("HTTP " .. tostring(code)) or "Không có phản hồi"
+end
+
+local function getFruitList()
+	if fruitList and next(fruitList) ~= nil then
+		return fruitList
+	end
+	if fruitList and os.clock() - fruitListAt < 30 then
+		return fruitList
+	end
+	fruitListAt = os.clock()
+	local ok, mod = pcall(function()
+		local m = ReplicatedStorage:FindFirstChild("FruitInfo")
+		if not m then
+			local modules = ReplicatedStorage:FindFirstChild("Modules")
+			m = modules and modules:FindFirstChild("FruitInfo")
+		end
+		return m and require(m)
+	end)
+	if ok and type(mod) == "table" and type(mod.List) == "table" then
+		fruitList = mod.List
+	else
+		fruitList = fruitList or {}
+	end
+	return fruitList
+end
+
+local function baseName(name)
+	if type(name) ~= "string" or name == "" then
+		return "?"
+	end
+	local n = name:gsub("%s*Fruit%s*$", "")
+	if n == "" then
+		return "Fruit"
+	end
+	local list = getFruitList()
+	local bestKey
+	for key in pairs(list) do
+		if type(key) == "string" and #key > 1 and n:sub(1, #key) == key then
+			if bestKey == nil or #key > #bestKey then
+				bestKey = key
+			end
+		end
+	end
+	if bestKey then
+		return bestKey
+	end
+	local dup = n:match("^(.-)%-%1$")
+	if dup then
+		return dup
+	end
+	local first = n:match("^([^%-]+)")
+	if first and #first > 1 then
+		return first
+	end
+	return n
+end
+
+local function getRarity(name)
+	local list = getFruitList()
+	local base = baseName(name)
+	local data = list[name] or list[base]
+	if not data then
+		for key, val in pairs(list) do
+			if type(key) == "string" and base:sub(1, #key) == key then
+				data = val
+				break
+			end
+		end
+	end
+	local r
+	if type(data) == "table" then
+		r = data.Rarity
+		if type(r) == "table" then
+			r = r.Name
+		end
+		if r == nil then
+			r = data.RarityValue
+		end
+	end
+	if type(r) == "number" then
+		r = RARITY_ORDER[r]
+	end
+	if type(r) ~= "string" then
+		r = FALLBACK_RARITY[base]
+	end
+	if type(r) ~= "string" then
+		r = "Unknown"
+	end
+	return r
+end
+
+local function rarityPasses(rarity)
+	local list = type(state.Rarities) == "table" and state.Rarities or {}
+	if #list == 0 then
+		return false
+	end
+	if rarity == "Unknown" then
+		return true
+	end
+	return table.find(list, rarity) ~= nil
+end
+
+local function getFruitOptions()
+	local names = {}
+	local seen = {}
+	local function add(n)
+		if type(n) == "string" and n ~= "" and not seen[n] then
+			seen[n] = true
+			names[#names + 1] = n
+		end
+	end
+	for _, n in ipairs(FRUIT_NAMES) do
+		add(n)
+	end
+	local ok, list = pcall(getFruitList)
+	if ok and type(list) == "table" then
+		for key in pairs(list) do
+			add(key)
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+local function webhookFruit(name, action)
+	if state.WebhookUrl == "" then
+		return
+	end
+	if action == "found" and not state.NotifyFruit then
+		return
+	end
+	if action == "store" and not state.NotifyStore then
+		return
+	end
+	local rarity = getRarity(name)
+	if not rarityPasses(rarity) then
+		return
+	end
+	local display = baseName(name)
+	local title
+	if action == "store" then
+		title = "📦 Đã cất trái: " .. display
+	else
+		title = "🍎 Đã nhặt trái: " .. display
+	end
+	sendEmbed(title, "**Tài khoản:** ||" .. plr.Name .. "||", RARITY_COLOR[rarity] or RARITY_COLOR.Unknown, {
+		{ name = "Độ hiếm", value = "```" .. rarity .. "```", inline = true },
+		{ name = "Sea / Place", value = seaName() .. " / `" .. tostring(game.PlaceId) .. "`", inline = true },
+		{ name = "Server", value = "`" .. tostring(game.JobId) .. "`", inline = false },
+	})
+end
+
+local function webhookHop(reason, server)
+	if not state.NotifyHop or state.WebhookUrl == "" then
+		return
+	end
+	sendEmbed("🔄 Đang hop server", "**Tài khoản:** ||" .. plr.Name .. "||\n**Lý do:** " .. tostring(reason), 0x7C60F6, {
+		{ name = "Server mới", value = "`" .. tostring(server.id) .. "`", inline = false },
+		{ name = "Người chơi", value = tostring(server.playing or 0) .. "/" .. tostring(server.maxPlayers or 0), inline = true },
+		{ name = "Sea / Place", value = seaName() .. " / `" .. tostring(game.PlaceId) .. "`", inline = true },
+	})
+end
+
+local function webhookRaid(kind, targetName)
+	if not state.NotifyRaid or state.WebhookUrl == "" then
+		return
+	end
+	sendEmbed("⚔️ Phát hiện " .. kind, "**Tài khoản:** ||" .. plr.Name .. "||", 0xD32F2F, {
+		{ name = "Mục tiêu", value = tostring(targetName), inline = true },
+		{ name = "Server", value = "`" .. tostring(game.JobId) .. "`", inline = false },
+	})
+end
+
+local function invokeServer(...)
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local comm = remotes and remotes:FindFirstChild("CommF_")
+	if not comm then
+		return false
+	end
+	local args = table.pack(...)
+	local ok, res = pcall(function()
+		return comm:InvokeServer(table.unpack(args, 1, args.n))
+	end)
+	return ok, res
+end
+
+local function getTeam()
+	local env = type(getgenv) == "function" and getgenv() or nil
+	local team = type(env) == "table" and env.Team or nil
+	return type(team) == "string" and team or state.Team or "Pirates"
+end
+
+local function applyTeam(force)
+	if not force and not state.AutoTeam then
+		return
+	end
+	-- giong Util_Fn_7373 cua hub: SetTeam(getgenv().Team)
+	local team = getTeam()
+	local ok = invokeServer("SetTeam", team)
+	if ok then
+		setStatus("Team: " .. tostring(team))
+	end
+end
+
+local function characterParts()
+	local char = plr.Character
+	if not char then
+		return nil, nil
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hum or hum.Health <= 0 or not hrp then
+		return nil, nil
+	end
+	return hum, hrp
+end
+
+-- Di chuyen kieu RealKid Hop: tween tren 1 part trung gian + giu nhan vat
+-- (BodyVelocity + noclip) moi Heartbeat, xong thi snap CFrame nhu 09.
+local travelPoint = Instance.new("Part")
+travelPoint.Name = "KaitunTravelPoint"
+travelPoint.Size = Vector3.new(1, 1, 1)
+travelPoint.Anchored = true
+travelPoint.CanCollide = false
+travelPoint.CanTouch = false
+travelPoint.CanQuery = false
+travelPoint.Transparency = 1
+travelPoint.Parent = workspace
+
+local activeMoveTween
+local moveTargetPos
+local moveHoldConn
+local moveHoldVelocity
+local moveSavedCollide = {}
+
+local function stopMove()
+	local tween = activeMoveTween
+	activeMoveTween = nil
+	moveTargetPos = nil
+	if tween then
+		pcall(function()
+			tween:Cancel()
+		end)
+	end
+	if moveHoldConn then
+		moveHoldConn:Disconnect()
+		moveHoldConn = nil
+	end
+	if moveHoldVelocity then
+		pcall(function()
+			moveHoldVelocity:Destroy()
+		end)
+		moveHoldVelocity = nil
+	end
+	for part, value in pairs(moveSavedCollide) do
+		if part.Parent then
+			part.CanCollide = value
+		end
+	end
+	table.clear(moveSavedCollide)
+end
+
+local function applyMoveHold()
+	local char = plr.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not (char and hrp) then
+		return false
+	end
+	if not moveHoldVelocity or moveHoldVelocity.Parent ~= hrp then
+		if moveHoldVelocity then
+			pcall(function()
+				moveHoldVelocity:Destroy()
+			end)
+		end
+		moveHoldVelocity = Instance.new("BodyVelocity")
+		moveHoldVelocity.Name = "KaitunHold"
+		moveHoldVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+		moveHoldVelocity.Velocity = Vector3.new(0, 0, 0)
+		moveHoldVelocity.Parent = hrp
+	end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if moveSavedCollide[part] == nil then
+				moveSavedCollide[part] = part.CanCollide
+			end
+			part.CanCollide = false
+		end
+	end
+	if moveTargetPos then
+		hrp.CFrame = CFrame.new(travelPoint.Position) * hrp.CFrame.Rotation
+	end
+	return true
+end
+
+local function moveToCF(targetCF, speed)
+	local _, hrp = characterParts()
+	if not hrp then
+		return false
+	end
+	local dist = (targetCF.Position - hrp.Position).Magnitude
+	stopMove()
+	if dist <= 100 then
+		hrp.CFrame = targetCF
+		travelPoint.CFrame = targetCF
+		return true
+	end
+	travelPoint.CFrame = hrp.CFrame
+	moveTargetPos = targetCF.Position
+	applyMoveHold()
+	moveHoldConn = RunService.Heartbeat:Connect(function()
+		if not moveTargetPos then
+			return
+		end
+		if not applyMoveHold() then
+			stopMove()
+		end
+	end)
+	local tween = TweenService:Create(
+		travelPoint,
+		TweenInfo.new(dist / math.max(tonumber(speed) or 350, 1), Enum.EasingStyle.Linear),
+		{ Position = targetCF.Position }
+	)
+	activeMoveTween = tween
+	tween.Completed:Connect(function(state)
+		if activeMoveTween ~= tween then
+			return
+		end
+		activeMoveTween = nil
+		if state == Enum.PlaybackState.Completed then
+			local char = plr.Character
+			local r = char and char:FindFirstChild("HumanoidRootPart")
+			if r and r == hrp and r.Parent then
+				r.CFrame = targetCF
+			end
+		end
+		stopMove()
+	end)
+	tween:Play()
+	local deadline = os.clock() + dist / math.max(tonumber(speed) or 350, 1) + 2
+	while activeMoveTween and os.clock() < deadline do
+		task.wait(0.05)
+	end
+	if activeMoveTween then
+		stopMove()
+	end
+	return true
+end
+
+local function tweenToPos(target, speed)
+	if typeof(target) == "CFrame" then
+		return moveToCF(target, speed)
+	end
+	if typeof(target) == "Vector3" then
+		return moveToCF(CFrame.new(target), speed)
+	end
+	return false
+end
+
+local function fruitPart(obj)
+	if not obj or not obj.Parent then
+		return nil
+	end
+	local handle = obj:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		return handle
+	end
+	return obj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+-- Trai spawn tu nhien cua game chi ten "Fruit" (khong ghi ten trai);
+-- trai nguoi choi vut ra ten "... Fruit".
+local function isNaturalFruitName(name)
+	return type(name) == "string" and name:lower():match("^fruit%s*$") ~= nil
+end
+
+-- Kiem tra 1 object co thuoc loai trai dang chon de nhat hay khong
+local function harvestsObject(obj)
+	if not obj or not obj.Parent then
+		return false
+	end
+	local n = tostring(obj.Name)
+	local mode = state.HarvestType or HARVEST_BOTH
+	if isNaturalFruitName(n) then
+		return mode ~= HARVEST_DROPPED
+	end
+	if n:sub(-6) ~= " Fruit" then
+		return false
+	end
+	if mode == HARVEST_NATURAL then
+		return false
+	end
+	local rarity = getRarity(n)
+	local list = type(state.DropRarities) == "table" and state.DropRarities or {}
+	return table.find(list, rarity) ~= nil
+end
+
+-- Loc ten trai tu API hop (vd "Fruit", "Rubber") theo loai dang chon
+local function harvestsName(name)
+	if type(name) ~= "string" or name == "" then
+		return true
+	end
+	local mode = state.HarvestType or HARVEST_BOTH
+	if isNaturalFruitName(name) then
+		return mode ~= HARVEST_DROPPED
+	end
+	if mode == HARVEST_NATURAL then
+		return false
+	end
+	local rarity = getRarity(name)
+	local list = type(state.DropRarities) == "table" and state.DropRarities or {}
+	return table.find(list, rarity) ~= nil
+end
+
+local function hasHarvestFruit()
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if (obj:IsA("Tool") or obj:IsA("Model")) and harvestsObject(obj) and fruitPart(obj) then
+			return true
+		end
+	end
+	return false
+end
+
+local function findNearestFruit()
+	local _, hrp = characterParts()
+	if not hrp then
+		return nil, nil
+	end
+	local now = os.clock()
+	for obj, untilTime in pairs(ignoredFruits) do
+		if untilTime <= now then
+			ignoredFruits[obj] = nil
+		end
+	end
+	local best, bestPart, bestDist
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if (obj:IsA("Tool") or obj:IsA("Model"))
+			and not ignoredFruits[obj]
+			and harvestsObject(obj) then
+			local part = fruitPart(obj)
+			if part then
+				local d = (part.Position - hrp.Position).Magnitude
+				if bestDist == nil or d < bestDist then
+					best, bestPart, bestDist = obj, part, d
+				end
+			end
+		end
+	end
+	return best, bestPart
+end
+
+local function findFruitTool(name)
+	local base = baseName(name)
+	local containers = { plr.Character, plr:FindFirstChild("Backpack") }
+	for _, container in ipairs(containers) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") then
+					local tn = tool:GetAttribute("OriginalName") or tool.Name
+					if tn == name or baseName(tn) == base then
+						return tool
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function snapshotFruitTools()
+	local set = {}
+	for _, container in ipairs({ plr.Character, plr:FindFirstChild("Backpack") }) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") then
+					set[tool] = true
+				end
+			end
+		end
+	end
+	return set
+end
+
+local function findNewFruitTool(before)
+	for _, container in ipairs({ plr.Character, plr:FindFirstChild("Backpack") }) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") and not before[tool] then
+					return tool
+				end
+			end
+		end
+	end
+end
+
+local function storeTool(tool)
+	if not tool or not tool.Parent then
+		return false
+	end
+	local name = tool:GetAttribute("OriginalName") or tool.Name
+	invokeServer("StoreFruit", name, tool)
+	task.wait(0.45)
+	return tool.Parent == nil
+end
+
+local function countFruitTools()
+	local n = 0
+	local containers = { plr.Character, plr:FindFirstChild("Backpack") }
+	for _, container in ipairs(containers) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") then
+					n = n + 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+local function storeAllFruits()
+	local stored = 0
+	local held = plr.Character and plr.Character:FindFirstChildWhichIsA("Tool")
+	local raiding = state.AutoPirateRaid or state.AutoFactoryRaid
+	local function handle(container)
+		if not container then
+			return
+		end
+		for _, tool in ipairs(container:GetChildren()) do
+			if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") then
+				-- giữ trái đang cầm làm vũ khí khi đang đánh raid
+				if not (raiding and tool == held) then
+					local name = tool:GetAttribute("OriginalName") or tool.Name
+					invokeServer("StoreFruit", name, tool)
+					task.wait(0.45)
+					if not tool.Parent then
+						stored = stored + 1
+						webhookFruit(name, "store")
+					end
+				end
+			end
+		end
+	end
+	handle(plr.Character)
+	handle(plr:FindFirstChild("Backpack"))
+	return stored
+end
+
+local GACHA_NPC_NAMES = { "Blox Fruit Gacha", "Zioles" }
+
+local function findNpcPart(name)
+	local folders = { workspace:FindFirstChild("NPCs"), ReplicatedStorage:FindFirstChild("NPCs"), workspace }
+	for _, folder in ipairs(folders) do
+		if folder then
+			local npc = folder:FindFirstChild(name) or folder:FindFirstChild(name .. " ")
+			if npc then
+				local hrp = npc:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					return npc, hrp
+				end
+				local part = npc:FindFirstChildWhichIsA("BasePart", true)
+				if part then
+					return npc, part
+				end
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function serverTimeNow()
+	local ok, t = pcall(function()
+		return workspace:GetServerTimeNow()
+	end)
+	if ok and type(t) == "number" then
+		return t
+	end
+	return os.time()
+end
+
+-- Gacha theo farmfruit: NPC tu NPCManager + GachaClient cua game
+local function gachaWalkTarget()
+	local ok, npc = pcall(function()
+		local manager = require(ReplicatedStorage:WaitForChild("NPCManager", 5))
+		local list = manager.getNPCsByName("Blox Fruit Gacha")
+		local entry = list and list[1]
+		return entry and entry._modelState and entry._modelState._instance
+	end)
+	if ok and npc then
+		local okPivot, pivot = pcall(function()
+			return npc:GetPivot()
+		end)
+		if okPivot and pivot then
+			return pivot * CFrame.new(0, 0, -4)
+		end
+		local hrp = npc:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			return hrp.CFrame * CFrame.new(0, 0, -4)
+		end
+	end
+	for _, name in ipairs(GACHA_NPC_NAMES) do
+		local found, part = findNpcPart(name)
+		if found and part then
+			return part.CFrame * CFrame.new(0, 0, -4)
+		end
+	end
+	return nil
+end
+
+local function callGacha(method, ...)
+	local okReq, client = pcall(function()
+		return require(ReplicatedStorage:WaitForChild("Controllers", 5):WaitForChild("GachaClient", 5))
+	end)
+	if not okReq or type(client) ~= "table" or type(client[method]) ~= "function" then
+		return false, "không tìm thấy GachaClient"
+	end
+	local args = table.pack(...)
+	local result
+	local done = false
+	task.spawn(function()
+		local okCall, value = pcall(function()
+			-- farmfruit goi GachaClient.Method(...) khong co self
+			return client[method](table.unpack(args, 1, args.n))
+		end)
+		result = { ok = okCall, value = value }
+		done = true
+	end)
+	local deadline = os.clock() + 10
+	while not done and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	if not result then
+		return false, "timeout " .. method
+	end
+	if not result.ok then
+		return false, result.value
+	end
+	return true, result.value
+end
+
+local function fruitToolSet()
+	local set = {}
+	for _, container in ipairs({ plr.Character, plr:FindFirstChild("Backpack") }) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") then
+					set[tool] = true
+				end
+			end
+		end
+	end
+	return set
+end
+
+local function waitNewFruit(before, timeout)
+	local deadline = os.clock() + timeout
+	while os.clock() < deadline do
+		for _, container in ipairs({ plr.Character, plr:FindFirstChild("Backpack") }) do
+			if container then
+				for _, tool in ipairs(container:GetChildren()) do
+					if tool:IsA("Tool") and tool:FindFirstChild("EatRemote") and not before[tool] then
+						return tool
+					end
+				end
+			end
+		end
+		task.wait(0.5)
+	end
+	return nil
+end
+
+local function doRandomFruit()
+	local targetCF = gachaWalkTarget()
+	if not targetCF then
+		return false, "không tìm thấy NPC Blox Fruit Gacha"
+	end
+	local _, hrp = characterParts()
+	if not hrp then
+		return false, "chưa có nhân vật"
+	end
+	if (targetCF.Position - hrp.Position).Magnitude > 6 then
+		tweenToPos(targetCF, state.TweenSpeed)
+		return true, "moving"
+	end
+	local okCheck, info = callGacha("CheckGachaAsync", "ZiolesGacha", "Blox Fruit Gacha")
+	if not okCheck then
+		return false, tostring(info)
+	end
+	if type(info) ~= "table" then
+		return false, "CheckGachaAsync trả dữ liệu không hợp lệ"
+	end
+	if info.RequirementsMet ~= true then
+		local endsAt = tonumber(info.TimeEnds)
+		if endsAt and endsAt > serverTimeNow() then
+			local left = endsAt - serverTimeNow()
+			return false, "cooldown " .. formatUptime(left), left + 5
+		end
+		if type(info.ErrorMessage) == "string" and info.ErrorMessage ~= "" then
+			return false, info.ErrorMessage
+		end
+		return false, "chưa đủ điều kiện roll"
+	end
+	local before = fruitToolSet()
+	local okBuy, buyErr = callGacha("PurchaseGachaAsync", "ZiolesGacha")
+	if not okBuy then
+		return false, tostring(buyErr)
+	end
+	local newTool = waitNewFruit(before, 15)
+	if newTool then
+		local name = newTool:GetAttribute("OriginalName") or newTool.Name
+		return true, "đã roll " .. baseName(name)
+	end
+	return false, "roll xong nhưng không thấy trái mới"
+end
+
+local function randomFruitNow()
+	task.spawn(function()
+		for _ = 1, 8 do
+			local ok, msg = doRandomFruit()
+			if ok and msg == "moving" then
+				task.wait(1)
+			else
+				if ok then
+					notifyUI("Random fruit", "Đã roll: " .. tostring(msg), "Success")
+				else
+					notifyUI("Random fruit", tostring(msg), "Error")
+				end
+				return
+			end
+		end
+		notifyUI("Random fruit", "Không tới được NPC gacha", "Warn")
+	end)
+end
+
+local function getServerUptime()
+	local ok, elapsed = pcall(function()
+		local origin = workspace:FindFirstChild("_WorldOrigin")
+		local locations = origin and origin:FindFirstChild("Locations")
+		if not locations then
+			return nil
+		end
+		for _, loc in ipairs(locations:GetChildren()) do
+			local t = loc:GetAttribute("TimeIn")
+			if type(t) == "number" then
+				local e = os.time() - t
+				if e > 0 then
+					return e
+				end
+			end
+		end
+		return nil
+	end)
+	if ok and type(elapsed) == "number" then
+		return elapsed
+	end
+	return nil
+end
+
+-- Theo wiki: trai spawn ~1h (ngay thuong) / 45p (cuoi tuan), ton tai 20-25p.
+-- Server dang trong khung 0-25p sau moc spawn (hoac 5p truoc moc) la kha nang cao co trai.
+local function isFruitChanceWindow(uptime)
+	if type(uptime) ~= "number" then
+		return false
+	end
+	local wday = tonumber(os.date("!%w")) or 1
+	local interval = (wday == 0 or wday == 6) and 2700 or 3600
+	local rem = uptime % interval
+	return rem <= 1500 or rem >= interval - 300
+end
+
+local function addServer(dst, id, info)
+	if type(id) ~= "string" or #id < 10 then
+		return
+	end
+	if type(info) ~= "table" then
+		info = {}
+	end
+	dst[#dst + 1] = {
+		id = id,
+		playing = tonumber(info.Count) or tonumber(info.Playing) or tonumber(info.PlayerCount) or 0,
+		maxPlayers = tonumber(info.MaxPlayers) or tonumber(info.Capacity) or 12,
+		region = info.Region,
+	}
+end
+
+local function harvestServers(dst, data)
+	if type(data) ~= "table" then
+		return
+	end
+	for key, value in pairs(data) do
+		if type(key) == "string" then
+			addServer(dst, key, value)
+		elseif type(value) == "table" then
+			local id = value.jobId or value.JobId or value.id
+			if type(id) == "string" then
+				addServer(dst, id, value)
+			end
+		end
+	end
+end
+
+local function fetchServers()
+	local list = {}
+
+	-- uu tien __ServerBrowser cua game (cach RealKid Hop dung)
+	local okBrowser, browser = pcall(function()
+		return ReplicatedStorage:FindFirstChild("__ServerBrowser")
+			or ReplicatedStorage:WaitForChild("__ServerBrowser", 15)
+	end)
+	if okBrowser and browser then
+		-- Kasumi/RealKid deu doc danh sach bang InvokeServer("list")
+		for _ = 1, 3 do
+			local okList, data = pcall(function()
+				return browser:InvokeServer("list")
+			end)
+			if okList then
+				harvestServers(list, data)
+			end
+			if #list > 0 then
+				break
+			end
+			task.wait(3)
+		end
+		if #list == 0 then
+			for page = 1, 4 do
+				local okPage, pageData = pcall(function()
+					return browser:InvokeServer(page)
+				end)
+				if okPage then
+					harvestServers(list, pageData)
+				end
+				task.wait(0.1)
+			end
+		end
+	end
+	if #list > 0 then
+		return list
+	end
+
+	-- fallback: API cong khai cua Roblox
+	if not requestFn then
+		return list
+	end
+	local cursor = ""
+	for _ = 1, 3 do
+		local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+			.. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+		if cursor ~= "" then
+			url = url .. "&cursor=" .. cursor
+		end
+		local ok, res = pcall(function()
+			return requestFn({
+				Url = url,
+				Method = "GET",
+				Headers = { ["Accept"] = "application/json" },
+			})
+		end)
+		if not ok or type(res) ~= "table" or (type(res.Body) ~= "string" and type(res.Body) ~= "table") then
+			break
+		end
+		local ok2, data
+		if type(res.Body) == "table" then
+			ok2, data = true, res.Body
+		else
+			ok2, data = pcall(function()
+				return HttpService:JSONDecode(res.Body)
+			end)
+		end
+		if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then
+			break
+		end
+		for _, s in ipairs(data.data) do
+			if type(s) == "table" and type(s.id) == "string" then
+				list[#list + 1] = {
+					id = s.id,
+					playing = tonumber(s.playing) or 0,
+					maxPlayers = tonumber(s.maxPlayers) or 12,
+					region = nil,
+				}
+			end
+		end
+		cursor = data.nextPageCursor
+		if type(cursor) ~= "string" or cursor == "" then
+			break
+		end
+		task.wait(0.15)
+	end
+	return list
+end
+
+local function noteRecent(id)
+	if type(id) ~= "string" or id == "" then
+		return
+	end
+	table.insert(state.RecentServers, id)
+	while #state.RecentServers > 40 do
+		table.remove(state.RecentServers, 1)
+	end
+	recentSet = {}
+	for _, v in ipairs(state.RecentServers) do
+		recentSet[v] = true
+	end
+end
+
+-- Kasumi server API: target=nil lay tat ca server da duoc report (co startedAt)
+local function hopApiServers(target, soon)
+	if not requestFn then
+		return nil
+	end
+	local url = HOP_API .. "/servers?placeId=" .. tostring(game.PlaceId)
+	if target then
+		url = url .. "&target=" .. HttpService:UrlEncode(target)
+	end
+	if soon then
+		url = url .. "&soon=1"
+	end
+	local ok, res = pcall(function()
+		return requestFn({
+			Url = url,
+			Method = "GET",
+			Headers = { ["Accept"] = "application/json" },
+		})
+	end)
+	if not ok or type(res) ~= "table" or (type(res.Body) ~= "string" and type(res.Body) ~= "table") then
+		return nil
+	end
+	local data
+	if type(res.Body) == "table" then
+		data = res.Body
+	else
+		local ok2, decoded = pcall(function()
+			return HttpService:JSONDecode(res.Body)
+		end)
+		if not ok2 then
+			return nil
+		end
+		data = decoded
+	end
+	if type(data) ~= "table" or data.error ~= nil then
+		return nil
+	end
+	local source = type(data.servers) == "table" and data.servers or data
+	local list = {}
+	local function add(id, e)
+		if type(id) ~= "string" or id == "" then
+			return
+		end
+		if type(e) ~= "table" then
+			e = {}
+		end
+		list[#list + 1] = {
+			id = id,
+			playing = tonumber(e.player_count) or tonumber(e.Count) or tonumber(e.players) or 0,
+			maxPlayers = tonumber(e.MaxPlayers) or tonumber(e.maxPlayers) or 12,
+			wait = tonumber(e.wait),
+			age = tonumber(e.age),
+			startedAt = tonumber(e.startedAt) or tonumber(e.started_at) or tonumber(e.startTime),
+			name = type(e.name) == "string" and e.name or nil,
+		}
+	end
+	for key, value in pairs(source) do
+		if type(key) == "string" then
+			add(key, value)
+		elseif type(value) == "table" then
+			add(value.jobId or value.JobId or value.id, value)
+		end
+	end
+	return list
+end
+
+local function filterCandidates(list, includeRecent)
+	local strict = {}
+	local relaxed = {}
+	local maxP = tonumber(state.MaxPlayers) or 12
+	for _, s in ipairs(list or {}) do
+		local playing = tonumber(s.playing) or 0
+		local maxPlayers = tonumber(s.maxPlayers) or 12
+		if s.id ~= game.JobId and playing < maxPlayers and playing <= maxP
+			and (includeRecent or not recentSet[s.id]) then
+			relaxed[#relaxed + 1] = s
+			-- uu tien server con it nhat 2 slot (nhu farmfruit)
+			if playing <= maxPlayers - 2 then
+				strict[#strict + 1] = s
+			end
+		end
+	end
+	if #strict > 0 then
+		return strict
+	end
+	return relaxed
+end
+
+local function pickServer()
+	-- Loai Fruit: hoi API Kasumi target "Fruits", neu rong thu "AllFruits" (ten target RealKid dung)
+	if state.HopMode == HOP_FRUIT then
+		local apiList = hopApiServers("Fruits", false)
+		if not (apiList and #apiList > 0) then
+			apiList = hopApiServers("AllFruits", false)
+		end
+		if apiList and #apiList > 0 then
+			table.sort(apiList, function(a, b)
+				return (tonumber(a.age) or 0) < (tonumber(b.age) or 0)
+			end)
+			local pool = filterCandidates(apiList, false)
+			if #pool == 0 then
+				pool = filterCandidates(apiList, true)
+			end
+			-- API co ten trai (nhu menu hop RealKid): uu tien server dung loai trai dang chon
+			local matched = {}
+			for _, s in ipairs(pool) do
+				if harvestsName(s.name) then
+					matched[#matched + 1] = s
+				end
+			end
+			if #matched > 0 then
+				return matched[1]
+			end
+		end
+	end
+
+	-- Loai "khả năng cao có trái": quet startedAt tu API de loc khung gio TRUOC khi join
+	if state.HopMode == HOP_CHANCE then
+		local apiList = hopApiServers(nil, false)
+		if not (apiList and #apiList > 0) then
+			apiList = hopApiServers("AllFruits", false)
+		end
+		if apiList and #apiList > 0 then
+			local nowUnix = os.time()
+			local matched = {}
+			for _, s in ipairs(apiList) do
+				if s.startedAt then
+					local uptime = nowUnix - s.startedAt
+					if uptime >= 0 and isFruitChanceWindow(uptime) then
+						matched[#matched + 1] = s
+					end
+				end
+			end
+			local pool = filterCandidates(matched, false)
+			if #pool == 0 then
+				pool = filterCandidates(matched, true)
+			end
+			if #pool > 0 then
+				return pool[math.random(1, #pool)]
+			end
+		end
+	end
+
+	-- Fallback: API khong co startedAt -> join server bat ky roi check khung gio trong server
+	local list = fetchServers()
+	if #list == 0 then
+		return nil, "không lấy được danh sách server (API + __ServerBrowser)"
+	end
+	local pool = filterCandidates(list, false)
+	if #pool == 0 then
+		pool = filterCandidates(list, true)
+	end
+	if #pool == 0 then
+		return nil, "hết server phù hợp (thử tăng 'Số người tối đa')"
+	end
+	return pool[math.random(1, #pool)]
+end
+
+local function queueReload()
+	if not state.AutoLoad then
+		return
+	end
+	if state.ScriptUrl == "" then
+		if not reloadWarned then
+			reloadWarned = true
+			notifyUI("Auto Load Script", "Cần nhập Script URL để tự chạy lại sau khi hop", "Warn")
+		end
+		return
+	end
+	local fn
+	if type(queue_on_teleport) == "function" then
+		fn = queue_on_teleport
+	elseif type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+		fn = syn.queue_on_teleport
+	elseif type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" then
+		fn = fluxus.queue_on_teleport
+	end
+	if not fn then
+		return
+	end
+	local code = "repeat task.wait() until game:IsLoaded(); loadstring(game:HttpGet("
+		.. string.format("%q", state.ScriptUrl) .. "))()"
+	pcall(function()
+		fn(code)
+	end)
+end
+
+-- Kasumi hop: dung chinh server browser cua game de teleport
+local function teleportServer(jobId)
+	local ok, browser = pcall(function()
+		return ReplicatedStorage:FindFirstChild("__ServerBrowser")
+	end)
+	if not (ok and browser) then
+		local ok2, b2 = pcall(function()
+			return ReplicatedStorage:WaitForChild("__ServerBrowser", 10)
+		end)
+		browser = ok2 and b2 or nil
+	end
+	if not browser then
+		return false, "không tìm thấy __ServerBrowser"
+	end
+	local ok3, err = pcall(function()
+		browser:InvokeServer("teleport", jobId)
+	end)
+	if ok3 then
+		return true
+	end
+	return false, err
+end
+
+local function doHop(reason)
+	if hopping then
+		return
+	end
+	if os.clock() - lastHopAttempt < 8 then
+		return
+	end
+	hopping = true
+	lastHopAttempt = os.clock()
+	setStatus("Đang tìm server...")
+	local server, err = pickServer()
+	if not server then
+		hopping = false
+		if os.clock() - lastHopWarn > 30 then
+			lastHopWarn = os.clock()
+			notifyUI("Hop thất bại", tostring(err), "Warn")
+		end
+		return
+	end
+	noteRecent(server.id)
+	saveNow()
+	webhookHop(reason, server)
+	queueReload()
+	notifyUI("Đang hop", tostring(reason), "Info")
+	setStatus("Đang chuyển server...")
+	local okTeleport, teleportErr = teleportServer(server.id)
+	if not okTeleport then
+		local ok = pcall(function()
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, plr)
+		end)
+		if not ok then
+			local ok2 = pcall(function()
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id)
+			end)
+			if not ok2 then
+				notifyUI("Hop", "Teleport thất bại: " .. tostring(teleportErr), "Warn")
+			end
+		end
+	end
+	task.delay(10, function()
+		hopping = false
+	end)
+end
+
+local function raidAlive(target)
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	if hum then
+		return hum.Health > 0
+	end
+	local hp = target:FindFirstChild("Health")
+	return hp ~= nil and type(hp.Value) == "number" and hp.Value > 0
+end
+
+local combatCache = { tried = false }
+
+local function getCombatRemotes()
+	if combatCache.tried then
+		return combatCache
+	end
+	combatCache.tried = true
+	local ok, net, netMod = pcall(function()
+		local modules = ReplicatedStorage:FindFirstChild("Modules")
+		local net = modules and modules:FindFirstChild("Net")
+		if not net then
+			return nil, nil
+		end
+		return net, require(net)
+	end)
+	if ok and net then
+		combatCache.registerAttack = net:FindFirstChild("RE/RegisterAttack")
+		if netMod then
+			local okHit, hit = pcall(function()
+				return netMod:RemoteEvent("RegisterHit", true)
+			end)
+			if okHit then
+				combatCache.registerHit = hit
+			end
+		end
+	end
+	if not (combatCache.registerAttack and combatCache.registerHit) then
+		notifyUI("Fast Attack", "Không tìm thấy remote RegisterHit, chỉ dùng M1 thường", "Warn")
+	end
+	return combatCache
+end
+
+local function fastMeleeSword(target)
+	local combat = getCombatRemotes()
+	if not (combat.registerAttack and combat.registerHit) then
+		return false
+	end
+	local root = target:FindFirstChild("HumanoidRootPart") or target:FindFirstChildWhichIsA("BasePart", true)
+	if not root then
+		return false
+	end
+	local hits = { { target, root } }
+	for _, name in ipairs({ "UpperTorso", "Torso", "Head" }) do
+		local part = target:FindFirstChild(name)
+		if part and part:IsA("BasePart") and part ~= root then
+			hits[#hits + 1] = { target, part }
+		end
+	end
+	return pcall(function()
+		combat.registerAttack:FireServer(0)
+		combat.registerHit:FireServer(root, hits)
+	end)
+end
+
+local function fruitM1(tool)
+	local click = tool and tool:FindFirstChild("LeftClickRemote")
+	if click then
+		pcall(function()
+			click:FireServer(Vector3.new(0.01, -0.8, 0.01), 1)
+		end)
+	end
+end
+
+local function toolMatches(tool, category)
+	if not (tool and tool:IsA("Tool")) then
+		return false
+	end
+	if tool.ToolTip == category then
+		return true
+	end
+	if category == "Blox Fruit" and tool:FindFirstChild("EatRemote") then
+		return true
+	end
+	return false
+end
+
+local function ensureAttackTool()
+	local char = plr.Character
+	if not char then
+		return nil
+	end
+	local category = state.WeaponType or "Melee"
+	local equipped = char:FindFirstChildWhichIsA("Tool")
+	if toolMatches(equipped, category) then
+		return equipped
+	end
+	local bag = plr:FindFirstChild("Backpack")
+	local pick
+	if bag then
+		for _, tool in ipairs(bag:GetChildren()) do
+			if toolMatches(tool, category) then
+				pick = tool
+				break
+			end
+		end
+	end
+	if not pick then
+		pick = equipped
+		if not pick and bag then
+			for _, tool in ipairs(bag:GetChildren()) do
+				if tool:IsA("Tool") then
+					pick = tool
+					break
+				end
+			end
+		end
+	end
+	if pick and pick ~= equipped then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			pcall(function()
+				hum:EquipTool(pick)
+			end)
+			task.wait(0.1)
+		end
+	end
+	return pick
+end
+
+local function attackOnce(target, tool)
+	if not tool then
+		return
+	end
+	pcall(function()
+		tool:Activate()
+	end)
+	if not state.FastAttack then
+		return
+	end
+	local tip = tool.ToolTip
+	if tip == "Melee" or tip == "Sword" then
+		fastMeleeSword(target)
+	elseif tip == "Blox Fruit" or tool:FindFirstChild("EatRemote") then
+		fruitM1(tool)
+	end
+end
+
+local function findRaidTarget()
+	local _, hrp = characterParts()
+	if not hrp then
+		return nil, nil
+	end
+	local best, bestKind, bestDist
+	local function consider(obj, kind)
+		if not obj or not obj.Parent then
+			return
+		end
+		local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart", true)
+		if root and raidAlive(obj) then
+			local d = (root.Position - hrp.Position).Magnitude
+			if bestDist == nil or d < bestDist then
+				best, bestKind, bestDist = obj, kind, d
+			end
+		end
+	end
+	if state.AutoFactoryRaid then
+		local enemies = workspace:FindFirstChild("Enemies")
+		if enemies then
+			for _, obj in ipairs(enemies:GetChildren()) do
+				if obj.Name == "Core" or obj.Name == "Factory Core" then
+					consider(obj, "Factory Raid")
+				end
+			end
+		end
+		consider(workspace:FindFirstChild("Core"), "Factory Raid")
+	end
+	if state.AutoPirateRaid then
+		local function considerPirate(obj)
+			if PIRATE_RAID_MOBS[obj.Name] then
+				local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart", true)
+				if root and (root.Position - PIRATE_RAID_CENTER).Magnitude <= 1000 then
+					consider(obj, "Pirate Raid")
+				end
+			end
+		end
+		local enemies = workspace:FindFirstChild("Enemies")
+		if enemies then
+			for _, obj in ipairs(enemies:GetChildren()) do
+				considerPirate(obj)
+			end
+		end
+		for _, obj in ipairs(workspace:GetChildren()) do
+			if PIRATE_RAID_MOBS[obj.Name] then
+				considerPirate(obj)
+			elseif obj.Name == "PirateBrigade" or obj.Name == "PirateGrandBrigade" then
+				local engine = obj:FindFirstChild("Engine")
+				local health = obj:FindFirstChild("Health")
+				if engine and (health == nil or health.Value > 0) then
+					consider(obj, "Pirate Raid")
+				end
+			end
+		end
+	end
+	return best, bestKind
+end
+
+local SKILL_KEYS = {
+	Melee = { "Z", "X", "C" },
+	Sword = { "Z", "X" },
+	["Blox Fruit"] = { "Z", "X", "C", "V", "F" },
+	Gun = { "Z", "X" },
+}
+
+-- Giong Useskills cua hub: bam skill bang VirtualInputManager
+local function useSkill(key)
+	local code = Enum.KeyCode[key]
+	if not code then
+		return
+	end
+	task.spawn(function()
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(true, code, false, game)
+			task.wait(0.05)
+			VirtualInputManager:SendKeyEvent(false, code, false, game)
+		end)
+	end)
+end
+
+local function attackRaid(target, kind)
+	if not raidAlive(target) then
+		return
+	end
+	setStatus("Đánh " .. tostring(kind))
+	if kind == "Factory Raid" and seaName() == "Sea 2" then
+		local _, hrp = characterParts()
+		if hrp and (FACTORY_POINT - hrp.Position).Magnitude > 80 then
+			moveToCF(CFrame.new(FACTORY_POINT), state.TweenSpeed)
+		end
+	end
+	-- Kill() cua hub: dung quanh muc tieu o do cao, doi goc moi vong
+	local orbit = {
+		Vector3.new(0, 20, 15),
+		Vector3.new(15, 20, 0),
+		Vector3.new(0, 20, -15),
+		Vector3.new(-15, 20, 0),
+	}
+	local deadline = os.clock() + 30
+	local index = 0
+	while target.Parent and os.clock() < deadline do
+		if not state.Kaitun or not raidAlive(target) then
+			break
+		end
+		local part = target:FindFirstChild("HumanoidRootPart") or target:FindFirstChildWhichIsA("BasePart", true)
+		if not part then
+			break
+		end
+		index = index % #orbit + 1
+		moveToCF(CFrame.new(part.Position + orbit[index]), state.TweenSpeed)
+		local tool = ensureAttackTool()
+		if tool then
+			local category = tool.ToolTip
+			if not category and tool:FindFirstChild("EatRemote") then
+				category = "Blox Fruit"
+			end
+			local keys = category and SKILL_KEYS[category]
+			if keys then
+				useSkill(keys[math.random(1, #keys)])
+			end
+			attackOnce(target, tool)
+		end
+		task.wait(math.clamp(tonumber(state.AttackDelay) or 0.1, 0.05, 2))
+	end
+end
+
+local function testWebhook()
+	if state.WebhookUrl == "" then
+		if webhookStatus then
+			webhookStatus:Set("❌ Chưa nhập webhook URL")
+		end
+		notifyUI("Webhook", "Chưa nhập webhook URL", "Warn")
+		return
+	end
+	local ok, code = sendEmbed("🧪 Test Webhook", "Webhook đang hoạt động tốt.\n**Tài khoản:** ||" .. plr.Name .. "||", 0x4CAF50, {
+		{ name = "Sea / Place", value = seaName() .. " / `" .. tostring(game.PlaceId) .. "`", inline = true },
+		{ name = "Server", value = "`" .. tostring(game.JobId) .. "`", inline = false },
+	})
+	if ok then
+		if webhookStatus then
+			webhookStatus:Set("✅ Hoạt động (HTTP " .. tostring(code) .. ")")
+		end
+		notifyUI("Webhook", "Test thành công (HTTP " .. tostring(code) .. ")", "Success")
+	else
+		if webhookStatus then
+			webhookStatus:Set("❌ Lỗi: " .. tostring(code))
+		end
+		notifyUI("Webhook", "Test thất bại: " .. tostring(code), "Error")
+	end
+end
+
+-- ============================================================
+-- UI
+-- ============================================================
+
+Window = RealKidUI:CreateWindow({
+	Name = "Kaitun Fruit",
+	Subtitle = "Blox Fruits",
+	Theme = "Violet",
+	ToggleKey = Enum.KeyCode.RightShift,
+	AutoOpen = true,
+	Effects = false,
+})
+
+-- ---------- Tab Kaitun ----------
+local kaitunTab = Window:AddTab({ Name = "Kaitun", Icon = "✦" })
+
+local mainSec = kaitunTab:Section("Tự động tìm trái")
+mainSec:Toggle({
+	Name = "Bật Kaitun",
+	Desc = "Bật toàn bộ: tìm trái, tween, store, hop",
+	Default = state.Kaitun,
+	Flag = "kaitun_master",
+	Callback = function(v)
+		state.Kaitun = v
+		if v then
+			sessionStart = os.clock()
+			lastFruitSeen = os.clock()
+			randomNext = 0
+			setStatus("Đang chạy")
+			if state.AutoTeam then
+				task.spawn(applyTeam, true)
+			end
+			notifyUI("Kaitun", "Đã bật", "Success")
+		else
+			setStatus("Đã tắt")
+			notifyUI("Kaitun", "Đã tắt", "Info")
+		end
+		save()
+	end,
+})
+mainSec:Toggle({
+	Name = "Tự động tween tới trái",
+	Desc = "Tắt: chỉ phát hiện và báo webhook, không di chuyển",
+	Default = state.AutoFind,
+	Callback = function(v)
+		state.AutoFind = v
+		save()
+	end,
+})
+mainSec:Slider({
+	Name = "Tốc độ tween",
+	Min = 50,
+	Max = 1500,
+	Increment = 10,
+	Default = state.TweenSpeed,
+	Suffix = " studs/s",
+	Callback = function(v)
+		state.TweenSpeed = v
+		save()
+	end,
+})
+mainSec:Toggle({
+	Name = "Tự động store trái",
+	Desc = "Store toàn bộ trái trong ba lô vào kho",
+	Default = state.AutoStore,
+	Callback = function(v)
+		state.AutoStore = v
+		save()
+	end,
+})
+mainSec:Dropdown({
+	Name = "Loại trái để nhặt",
+	Desc = "Fruit spawn tự nhiên (tên Fruit) / Fruit không tự nhiên (tên trái) / cả hai",
+	Options = HARVEST_OPTIONS,
+	Default = state.HarvestType,
+	Callback = function(v)
+		state.HarvestType = v
+		harvestSeenAt = nil
+		save()
+	end,
+})
+mainSec:Dropdown({
+	Name = "Độ hiếm fruit không tự nhiên",
+	Desc = "Chỉ nhặt fruit người chơi vứt ra thuộc các độ hiếm này",
+	Options = RARITY_ORDER,
+	MultiSelect = true,
+	Default = table.clone(state.DropRarities),
+	Callback = function(v)
+		state.DropRarities = v or {}
+		harvestSeenAt = nil
+		save()
+	end,
+})
+mainSec:Button({
+	Name = "Store tất cả trái ngay",
+	Callback = function()
+		if lock then
+			return
+		end
+		lock = true
+		local ok, stored = pcall(storeAllFruits)
+		lock = false
+		if ok then
+			notifyUI("Store", "Đã store " .. tostring(stored) .. " trái", "Success")
+		else
+			notifyUI("Store", tostring(stored), "Error")
+		end
+	end,
+})
+
+local randomSec = kaitunTab:Section("Random fruit & Team")
+randomSec:Toggle({
+	Name = "Tự random fruit",
+	Desc = "Roll Zioles Gacha theo chu kỳ (tốn Beli mỗi lần)",
+	Default = state.AutoRandom,
+	Callback = function(v)
+		state.AutoRandom = v
+		randomNext = 0
+		save()
+	end,
+})
+randomSec:Slider({
+	Name = "Chu kỳ random",
+	Min = 60,
+	Max = 1800,
+	Increment = 30,
+	Default = state.RandomInterval,
+	Suffix = "s",
+	Callback = function(v)
+		state.RandomInterval = v
+		save()
+	end,
+})
+randomSec:Button({
+	Name = "Random fruit ngay",
+	Callback = function()
+		randomFruitNow()
+	end,
+})
+randomSec:Label({
+	Name = "Gacha yêu cầu đứng cạnh Zioles (Blox Fruit Gacha), script tự tween tới NPC. Có cooldown giữa các lần roll.",
+})
+randomSec:Toggle({
+	Name = "Tự chọn team",
+	Desc = "Đặt lại team sau khi vào server",
+	Default = state.AutoTeam,
+	Callback = function(v)
+		state.AutoTeam = v
+		if v then
+			task.spawn(applyTeam, true)
+		end
+		save()
+	end,
+})
+randomSec:Dropdown({
+	Name = "Team",
+	Options = TEAM_OPTIONS,
+	Default = state.Team,
+	Callback = function(v)
+		state.Team = v
+		local env = type(getgenv) == "function" and getgenv() or nil
+		if type(env) == "table" then
+			env.Team = v
+		end
+		if state.AutoTeam then
+			task.spawn(applyTeam, true)
+		end
+		save()
+	end,
+})
+randomSec:Button({
+	Name = "Join team ngay",
+	Desc = "Gọi SetTeam như RealKid",
+	Callback = function()
+		applyTeam(true)
+		notifyUI("Team", "Đã gửi SetTeam: " .. tostring(getTeam()), "Info")
+	end,
+})
+
+local statusLabel = kaitunTab:Label({ Name = "Trạng thái: chờ bật Kaitun..." })
+
+local stopSec = kaitunTab:Section("Dừng khi gặp trái")
+stopSec:Toggle({
+	Name = "Dừng khi không store được trái trong list",
+	Desc = "Trái thuộc list mà store thất bại thì tắt Kaitun, không hop nữa (cần bật Tự động store trái)",
+	Default = state.StopOnFruit,
+	Callback = function(v)
+		state.StopOnFruit = v
+		save()
+	end,
+})
+stopSec:Dropdown({
+	Name = "List trái cần dừng",
+	Options = getFruitOptions(),
+	MultiSelect = true,
+	Default = table.clone(state.StopFruits),
+	Callback = function(v)
+		state.StopFruits = v or {}
+		save()
+	end,
+})
+
+-- ---------- Tab Hop ----------
+local hopTab = Window:AddTab({ Name = "Hop Server", Icon = "⇄" })
+
+local hopSec = hopTab:Section("Chọn server")
+hopSec:Dropdown({
+	Name = "Loại server",
+	Options = HOP_OPTIONS,
+	Default = state.HopMode,
+	Callback = function(v)
+		state.HopMode = v
+		harvestSeenAt = nil
+		save()
+	end,
+})
+hopSec:Label({ Name = HOP_FRUIT .. ": server Kasumi báo có trái, đúng loại trái đã chọn ở tab Kaitun. " .. HOP_CHANCE .. ": server đang trong khung giờ trái hay spawn (~1h/45p, sống 20-25p)." })
+hopSec:Toggle({
+	Name = "Tự động hop",
+	Desc = "Hop khi server sai loại hoặc đã quét xong",
+	Default = state.AutoHop,
+	Callback = function(v)
+		state.AutoHop = v
+		save()
+	end,
+})
+hopSec:Toggle({
+	Name = "Hop khi hết trái",
+	Desc = "Không còn trái sau thời gian chờ thì hop",
+	Default = state.HopWhenEmpty,
+	Callback = function(v)
+		state.HopWhenEmpty = v
+		save()
+	end,
+})
+hopSec:Slider({
+	Name = "Chờ trước khi hop",
+	Min = 5,
+	Max = 120,
+	Increment = 1,
+	Default = state.HopAfterNoFruit,
+	Suffix = "s",
+	Callback = function(v)
+		state.HopAfterNoFruit = v
+		save()
+	end,
+})
+hopSec:Slider({
+	Name = "Chờ server load",
+	Min = 5,
+	Max = 60,
+	Increment = 1,
+	Default = state.LoadWait,
+	Suffix = "s",
+	Callback = function(v)
+		state.LoadWait = v
+		save()
+	end,
+})
+hopSec:Slider({
+	Name = "Số người tối đa",
+	Min = 1,
+	Max = 12,
+	Increment = 1,
+	Default = state.MaxPlayers,
+	Callback = function(v)
+		state.MaxPlayers = v
+		save()
+	end,
+})
+hopSec:Button({
+	Name = "Hop ngay",
+	Callback = function()
+		task.spawn(doHop, "hop thủ công")
+	end,
+})
+
+local infoLabel = hopTab:Label({ Name = "Đang lấy thông tin server..." })
+
+-- ---------- Tab Raid ----------
+local raidTab = Window:AddTab({ Name = "Raid", Icon = "⚔" })
+
+local raidSec = raidTab:Section("Auto raid")
+raidSec:Toggle({
+	Name = "Tự đánh Pirate Raid",
+	Desc = "Đánh hải tặc ở Castle on the Sea (rớt random fruit cho hit cuối)",
+	Default = state.AutoPirateRaid,
+	Callback = function(v)
+		state.AutoPirateRaid = v
+		save()
+	end,
+})
+raidSec:Toggle({
+	Name = "Tự đánh Factory Raid",
+	Desc = "Phá Core ở nhà máy Second Sea (rớt random fruit cho top damage)",
+	Default = state.AutoFactoryRaid,
+	Callback = function(v)
+		state.AutoFactoryRaid = v
+		save()
+	end,
+})
+raidSec:Dropdown({
+	Name = "Loại vũ khí",
+	Desc = "Chọn loại vũ khí để đánh raid",
+	Options = WEAPON_OPTIONS,
+	Default = state.WeaponType,
+	Callback = function(v)
+		state.WeaponType = v
+		save()
+	end,
+})
+raidSec:Toggle({
+	Name = "Fast Attack",
+	Desc = "Melee/Sword spam RegisterHit; Blox Fruit dùng LeftClickRemote",
+	Default = state.FastAttack,
+	Callback = function(v)
+		state.FastAttack = v
+		save()
+	end,
+})
+raidSec:Slider({
+	Name = "Tốc độ đánh",
+	Min = 0.05,
+	Max = 1,
+	Increment = 0.05,
+	Default = state.AttackDelay,
+	Suffix = "s",
+	Callback = function(v)
+		state.AttackDelay = v
+		save()
+	end,
+})
+raidSec:Label({
+	Name = "Cần trang bị đúng loại vũ khí đã chọn. Nếu chọn Blox Fruit thì trái đang cầm được giữ lại, không bị auto store.",
+})
+
+-- ---------- Tab Webhook ----------
+local webhookTab = Window:AddTab({ Name = "Webhook", Icon = "▤" })
+
+local webSec = webhookTab:Section("Discord webhook")
+webSec:Textbox({
+	Name = "Webhook URL",
+	Default = state.WebhookUrl,
+	Placeholder = "https://discord.com/api/webhooks/...",
+	Callback = function(v)
+		state.WebhookUrl = tostring(v or ""):match("^%s*(.-)%s*$")
+		save()
+	end,
+})
+webSec:Button({
+	Name = "Test webhook",
+	Callback = testWebhook,
+})
+
+webhookStatus = webhookTab:Label({ Name = "Chưa test" })
+
+local notifySec = webhookTab:Section("Nội dung thông báo")
+notifySec:Toggle({
+	Name = "Báo khi nhặt trái",
+	Default = state.NotifyFruit,
+	Callback = function(v)
+		state.NotifyFruit = v
+		save()
+	end,
+})
+notifySec:Toggle({
+	Name = "Báo khi store trái",
+	Default = state.NotifyStore,
+	Callback = function(v)
+		state.NotifyStore = v
+		save()
+	end,
+})
+notifySec:Toggle({
+	Name = "Báo khi hop server",
+	Default = state.NotifyHop,
+	Callback = function(v)
+		state.NotifyHop = v
+		save()
+	end,
+})
+notifySec:Toggle({
+	Name = "Báo khi có raid",
+	Default = state.NotifyRaid,
+	Callback = function(v)
+		state.NotifyRaid = v
+		save()
+	end,
+})
+notifySec:Dropdown({
+	Name = "Độ hiếm cần báo",
+	Desc = "Chỉ gửi webhook với các độ hiếm được chọn",
+	Options = RARITY_ORDER,
+	MultiSelect = true,
+	Default = table.clone(state.Rarities),
+	Callback = function(v)
+		state.Rarities = v or {}
+		save()
+	end,
+})
+
+-- ---------- Tab Script ----------
+local scriptTab = Window:AddTab({ Name = "Script", Icon = "⚙" })
+
+local reloadSec = scriptTab:Section("Tự chạy lại sau hop")
+reloadSec:Toggle({
+	Name = "Auto Load Script",
+	Desc = "Tự chạy lại script sau khi đổi server (queue_on_teleport)",
+	Default = state.AutoLoad,
+	Callback = function(v)
+		state.AutoLoad = v
+		reloadWarned = false
+		if v and state.ScriptUrl == "" then
+			notifyUI("Auto Load Script", "Nhập Script URL bên dưới để tự chạy lại sau khi hop", "Warn")
+		end
+		save()
+	end,
+})
+reloadSec:Textbox({
+	Name = "Script URL",
+	Default = state.ScriptUrl,
+	Placeholder = "https://... (tùy chọn)",
+	Callback = function(v)
+		state.ScriptUrl = tostring(v or ""):match("^%s*(.-)%s*$")
+		reloadWarned = false
+		save()
+	end,
+})
+reloadSec:Label({
+	Name = "Bật Auto Load + nhập Script URL để tự chạy lại sau hop. Để trống thì dùng auto-execute của executor.",
+})
+
+local miscSec = scriptTab:Section("Khác")
+miscSec:Toggle({
+	Name = "Anti AFK",
+	Default = state.AntiAfk,
+	Callback = function(v)
+		state.AntiAfk = v
+		save()
+	end,
+})
+miscSec:Toggle({
+	Name = "Thông báo trong game",
+	Desc = "Hiện thông báo góc phải khi nhặt/store/hop",
+	Default = state.NotifyUI,
+	Callback = function(v)
+		state.NotifyUI = v
+		save()
+	end,
+})
+miscSec:Button({
+	Name = "Lưu cấu hình ngay",
+	Callback = function()
+		saveNow()
+		notifyUI("Cấu hình", "Đã lưu " .. CFG_FILE, "Success")
+	end,
+})
+
+-- ---------- Tab giao diện (UI gốc của RealKid) ----------
+Window:AddSettingsTab({ Name = "Giao diện" })
+
+-- ============================================================
+-- Runtime loops
+-- ============================================================
+
+local function collectStep(obj, part, name)
+	local display = baseName(name)
+	local beforeTools = snapshotFruitTools()
+	setStatus("Tween tới " .. display)
+	tweenToPos(part.CFrame, state.TweenSpeed)
+	local _, hrp = characterParts()
+	if firetouchinterest and hrp and part then
+		pcall(function()
+			firetouchinterest(part, hrp, 0)
+			firetouchinterest(part, hrp, 1)
+		end)
+	end
+	local tool
+	local picked = false
+	local t0 = os.clock()
+	while os.clock() - t0 < 6 do
+		tool = findFruitTool(name) or findNewFruitTool(beforeTools)
+		if tool then
+			picked = true
+			break
+		end
+		if not obj.Parent then
+			task.wait(0.4)
+			tool = findFruitTool(name) or findNewFruitTool(beforeTools)
+			picked = tool ~= nil
+			break
+		end
+		task.wait(0.15)
+	end
+	if not picked then
+		-- bo qua trai nay 20s de khong ket vong lap va van hop duoc
+		ignoredFruits[obj] = os.clock() + 20
+		setStatus("Không nhặt được " .. display .. " (người khác lấy?)")
+		return
+	end
+	if tool then
+		-- trai spawn tu nhien ten "Fruit": lay ten that tu tool vua nhat
+		local realName = tool:GetAttribute("OriginalName") or tool.Name
+		if type(realName) == "string" and realName ~= "" then
+			name = realName
+			display = baseName(name)
+		end
+	end
+	lastFruitSeen = os.clock()
+	collected = collected + 1
+	local rarity = getRarity(name)
+	notifyUI("🍎 Đã nhặt trái", display .. " (" .. rarity .. ")", "Success")
+	webhookFruit(name, "found")
+	local listed = state.StopOnFruit
+		and state.AutoStore
+		and type(state.StopFruits) == "table"
+		and table.find(state.StopFruits, display) ~= nil
+	if listed then
+		local fruitTool = findFruitTool(name)
+		if fruitTool and storeTool(fruitTool) then
+			notifyUI("📦 Đã store", display, "Success")
+			webhookFruit(name, "store")
+			setStatus("Đã nhặt và store " .. display)
+			return
+		end
+		-- khong store duoc: dung Kaitun, khong hop nua
+		local ctrl = RealKidUI and RealKidUI.Controls and RealKidUI.Controls["kaitun_master"]
+		if ctrl then
+			pcall(function()
+				ctrl:Set(false)
+			end)
+		else
+			state.Kaitun = false
+			save()
+		end
+		setStatus("Không store được " .. display .. " — đã dừng")
+		notifyUI("🛑 Dừng Kaitun", "Không store được " .. display .. ", đã dừng hop", "Error")
+		if state.WebhookUrl ~= "" then
+			sendEmbed("🛑 Dừng Kaitun", "Không store được **" .. display .. "** trong list, đã dừng hop.\n**Tài khoản:** ||" .. plr.Name .. "||", 0xE53935, {
+				{ name = "Server", value = "`" .. tostring(game.JobId) .. "`", inline = false },
+				{ name = "Sea / Place", value = seaName() .. " / `" .. tostring(game.PlaceId) .. "`", inline = true },
+			})
+		end
+		return
+	end
+	if state.AutoStore then
+		if not tool then
+			tool = findFruitTool(name)
+		end
+		if tool then
+			if storeTool(tool) then
+				notifyUI("📦 Đã store", display, "Success")
+				webhookFruit(name, "store")
+			else
+				setStatus("Store thất bại: " .. display)
+			end
+		end
+	end
+	setStatus("Đã nhặt " .. display)
+end
+
+-- Vòng lặp tìm trái
+local notifiedFruits = {}
+task.spawn(function()
+	while Window.Alive do
+		task.wait(0.25)
+		for obj in pairs(notifiedFruits) do
+			if not obj.Parent then
+				notifiedFruits[obj] = nil
+			end
+		end
+		if state.Kaitun and not lock and plr.Character then
+			local obj, part = findNearestFruit()
+			if obj then
+				lastFruitSeen = os.clock()
+				local name = obj:GetAttribute("OriginalName") or obj.Name
+				if state.AutoFind then
+					lock = true
+					local ok, err = pcall(collectStep, obj, part, name)
+					lock = false
+					if not ok then
+						mutedError(err)
+					end
+				elseif not notifiedFruits[obj] then
+					notifiedFruits[obj] = true
+					local rarity = getRarity(name)
+					setStatus("Thấy " .. baseName(name) .. " (" .. rarity .. ") — không tween")
+					notifyUI("🍎 Phát hiện trái", baseName(name) .. " (" .. rarity .. ")", "Info")
+					webhookFruit(name, "found")
+				end
+			end
+		end
+	end
+end)
+
+-- Vòng lặp store định kỳ
+task.spawn(function()
+	while Window.Alive do
+		task.wait(3)
+		if state.Kaitun and state.AutoStore and not lock then
+			lock = true
+			local ok, stored = pcall(storeAllFruits)
+			lock = false
+			if not ok then
+				mutedError(stored)
+			elseif stored > 0 then
+				setStatus("Đã store " .. tostring(stored) .. " trái")
+			end
+		end
+	end
+end)
+
+-- Vòng lặp random fruit
+task.spawn(function()
+	while Window.Alive do
+		task.wait(1)
+		if state.Kaitun and state.AutoRandom and os.clock() >= randomNext then
+			local interval = math.max(30, tonumber(state.RandomInterval) or 300)
+			local ok, msg, retry = doRandomFruit()
+			local waitFor
+			if ok and msg == "moving" then
+				waitFor = 1
+			elseif ok then
+				waitFor = interval
+				notifyUI("🎲 Random fruit", "Đã roll: " .. tostring(msg), "Info")
+			else
+				waitFor = tonumber(retry) or 30
+				mutedError("Random fruit: " .. tostring(msg))
+			end
+			randomNext = os.clock() + math.max(1, waitFor)
+		end
+	end
+end)
+
+-- Vòng lặp raid
+task.spawn(function()
+	while Window.Alive do
+		task.wait(0.5)
+		if state.Kaitun and (state.AutoPirateRaid or state.AutoFactoryRaid) and not lock then
+			local ok, err = pcall(function()
+				local target, kind = findRaidTarget()
+				if not target then
+					return
+				end
+				if state.RaidNotify and os.clock() - (raidNotifyAt[kind] or 0) > 120 then
+					raidNotifyAt[kind] = os.clock()
+					notifyUI("⚔️ Phát hiện raid", kind, "Warn")
+					webhookRaid(kind, target.Name)
+				end
+				lock = true
+				attackRaid(target, kind)
+				lock = false
+			end)
+			if not ok then
+				lock = false
+				mutedError(err)
+			end
+		end
+	end
+end)
+
+-- Vòng lặp hop
+task.spawn(function()
+	while Window.Alive do
+		task.wait(1.5)
+		if state.Kaitun and state.AutoHop and not hopping and not lock then
+			local now = os.clock()
+				if now - sessionStart >= state.LoadWait then
+					local shouldHop = false
+					local reason = ""
+					-- Server Fruit: phai co trai dung loai dang chon (tu nhien / khong tu nhien + do hiem)
+					if state.HopMode == HOP_FRUIT and not harvestSeenAt then
+						if hasHarvestFruit() then
+							harvestSeenAt = now
+						elseif now - sessionStart >= state.LoadWait + 8 then
+							shouldHop = true
+							reason = "server không có trái loại đã chọn"
+						end
+					end
+					if not shouldHop and state.HopMode == HOP_CHANCE then
+						local uptime = getServerUptime()
+						if uptime == nil then
+							if now - sessionStart >= state.LoadWait + 20 then
+								shouldHop = true
+								reason = "không đọc được uptime server"
+							elseif not uptimeWarned then
+								uptimeWarned = true
+								notifyUI("Server khả năng cao có trái", "Không đọc được uptime, sẽ hop nếu vẫn lỗi sau 20s", "Warn")
+							end
+						elseif not isFruitChanceWindow(uptime) then
+							shouldHop = true
+							reason = "ngoài khung giờ trái hay spawn (" .. formatUptime(uptime) .. ")"
+						end
+					end
+				if not shouldHop and state.HopWhenEmpty and now - lastFruitSeen >= state.HopAfterNoFruit then
+					shouldHop = true
+					reason = "không còn trái trong server"
+				end
+				if shouldHop then
+					doHop(reason)
+				end
+			end
+		end
+	end
+end)
+
+-- Cập nhật label trạng thái
+task.spawn(function()
+	while Window.Alive do
+		task.wait(1)
+		if statusLabel then
+			statusLabel:Set(string.format(
+				"Trạng thái: %s | Đã nhặt: %d | Trái trong ba lô: %d | Uptime: %s",
+				state.Kaitun and "đang chạy" or "đã tắt",
+				collected,
+				countFruitTools(),
+				formatUptime(getServerUptime())
+			))
+		end
+	end
+end)
+
+-- Cập nhật thông tin server (tab Hop)
+task.spawn(function()
+	while Window.Alive do
+		task.wait(5)
+		if infoLabel then
+			local uptime = getServerUptime()
+			local lines = {
+				"Job ID: " .. (game.JobId ~= "" and game.JobId or "?"),
+				"Uptime: " .. formatUptime(uptime),
+				"Khung giờ trái: " .. (isFruitChanceWindow(uptime) and "đang trong khung" or "ngoài khung"),
+				"Người chơi: " .. tostring(#Players:GetPlayers()),
+				"Loại hop: " .. tostring(state.HopMode),
+			}
+			infoLabel:Set(table.concat(lines, "\n"))
+		end
+	end
+end)
+
+-- ============================================================
+-- Khởi động
+-- ============================================================
+
+plr.CharacterAdded:Connect(function()
+	task.wait(2)
+	if state.Kaitun and state.AutoTeam then
+		applyTeam(true)
+	end
+end)
+
+plr.Idled:Connect(function()
+	if not state.AntiAfk then
+		return
+	end
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+end)
+
+pcall(function()
+	TeleportService.TeleportInitFailed:Connect(function(player, result, message)
+		if player ~= plr then
+			return
+		end
+		hopping = false
+		lastHopAttempt = 0
+		notifyUI("Hop", "Teleport thất bại: " .. tostring(message), "Warn")
+	end)
+end)
+
+setStatus(state.Kaitun and "Đang chạy" or "Đã tắt")
+if state.Kaitun then
+	notifyUI("Kaitun Fruit", "Đã khôi phục cấu hình và đang chạy", "Info")
+	task.delay(3, function()
+		if state.AutoTeam then
+			applyTeam(true)
+		end
+	end)
+else
+	notifyUI("Kaitun Fruit", "Vào tab Kaitun để bật", "Info")
+end
