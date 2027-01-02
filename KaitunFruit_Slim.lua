@@ -303,6 +303,7 @@ local uptimeWarned = false
 local ignoredFruits = {}
 local targetAbsentSince = nil
 local raidHoldUntil = 0
+local raidActive = false
 
 for _, id in ipairs(state.RecentServers or {}) do
 	recentSet[id] = true
@@ -1704,10 +1705,109 @@ local function raidAlive(target)
 end
 
 -- ============================================================
--- Quét raid: giong Fn_CheckPirateGrandBrigade (RealKid main, dong 25624)
--- + rule "enemy còn sống trong 2000 studs quanh castle" của Kasumi.
+-- Thông báo chữ từ server (chat) — xác nhận raid chuẩn hơn quét workspace:
+--  Pirate Raid : "Pirates have been spotted approaching the castle!" (~20s trước)
+--                "The pirates are raiding Castle on the Sea!"
+--                "The pirates have stopped raiding."
+--  Factory     : "We are breaching the factory in 30 seconds!"
+--                "ALERT: THE FACTORY HAS BEEN BREACHED. POISON CONTROL ..."
+--                "ALERT: FACTORY POISON CONTROL ACTIVATED ..."
+--                "101 FACTorY MALffffUNCtion. END."
 -- ============================================================
-local RAID_BOAT_NAMES = { PirateBrigade = true, PirateGrandBrigade = true }
+local RAID_MSG_TTL = 600
+local raidMsg = { castle = false, castleAt = 0, factory = false, factoryAt = 0 }
+
+local function onGameMessage(text)
+	if type(text) ~= "string" or text == "" then
+		return
+	end
+	local t = text:lower()
+	local now = os.clock()
+	local kind, on
+	if t:find("pirates have stopped raiding", 1, true) then
+		kind, on = "castle", false
+	elseif t:find("pirates have been spotted", 1, true)
+		or t:find("pirates are raiding", 1, true)
+		or t:find("raiding castle on the sea", 1, true) then
+		kind, on = "castle", true
+	elseif t:find("breaching the factory", 1, true)
+		or t:find("the factory has been breached", 1, true) then
+		kind, on = "factory", true
+	elseif t:find("factory poison control activated", 1, true)
+		or t:find("factory malf", 1, true) then
+		kind, on = "factory", false
+	end
+	if not kind then
+		return
+	end
+	raidMsg[kind] = on
+	raidMsg[kind .. "At"] = now
+	if on then
+		notifyUI("⚔️ Server báo raid", text, "Warn")
+		if state.NotifyRaid then
+			webhookRaid(kind == "castle" and "Pirate Raid" or "Factory Raid", text)
+		end
+	else
+		notifyUI("⚔️ Raid kết thúc", text, "Info")
+	end
+end
+
+-- Cờ thông báo còn hiệu lực (dự phòng trường hợp sót tin kết thúc)
+local function raidMsgOn(kind)
+	if not raidMsg[kind] then
+		return false
+	end
+	if os.clock() - (raidMsg[kind .. "At"] or 0) > RAID_MSG_TTL then
+		raidMsg[kind] = false
+		return false
+	end
+	return true
+end
+
+-- Gắn nhiều nguồn: TextChatService, chat cũ, Notifier của game, console
+do
+	pcall(function()
+		game:GetService("TextChatService").MessageReceived:Connect(function(msg)
+			onGameMessage(msg and (msg.Text or msg.PrefixText))
+		end)
+	end)
+	pcall(function()
+		local chatEvents = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+		local say = chatEvents and chatEvents:FindFirstChild("SayMessageRequest")
+		if say then
+			say.OnClientEvent:Connect(function(message)
+				onGameMessage(message)
+			end)
+		end
+	end)
+	for _, name in ipairs({ "Notifier", "Notify", "Message" }) do
+		local ev = ReplicatedStorage:FindFirstChild(name)
+		if ev and (ev:IsA("RemoteEvent") or ev:IsA("BindableEvent")) then
+			pcall(function()
+				ev.OnClientEvent:Connect(function(a)
+					onGameMessage(a)
+				end)
+			end)
+			pcall(function()
+				ev.Event:Connect(function(a)
+					onGameMessage(a)
+				end)
+			end)
+		end
+	end
+	pcall(function()
+		game:GetService("LogService").MessageOut:Connect(function(m)
+			onGameMessage(m)
+		end)
+	end)
+end
+
+-- ============================================================
+-- Quét raid (theo wiki):
+--  - Pirate Raid: Sea 3, Castle on the Sea. Mobs ten trong PIRATE_RAID_MOBS
+--    + 1 con tanky ten khac -> bat them bang rule "enemy con song quanh castle".
+--  - Factory Raid: Sea 2, Kingdom of Rose. Phai pha object ten "Core".
+-- ============================================================
 local RAID_CORE_NAMES = { Core = true, ["Factory Core"] = true }
 -- Kasumi: 2000 studs quanh -5543,313,-2964 (castle point cua no)
 local RAID_CASTLE_RADIUS = 2000
@@ -1923,21 +2023,19 @@ local function raidChildren()
 	return out
 end
 
--- Castle on the Sea / Pirate Raid
+-- Castle on the Sea (Sea 3) / Pirate Raid
 local function castleRaidObject(obj)
 	if not (obj and obj.Parent) or not obj:IsA("Model") or not raidAlive(obj) then
 		return false
 	end
-	-- boat PirateBrigade / PirateGrandBrigade con Engine + mau
-	if RAID_BOAT_NAMES[obj.Name] then
-		return obj:FindFirstChild("Engine") ~= nil
-	end
+	-- mob cua raid (danh sach theo wiki), phai o quanh castle
 	if PIRATE_RAID_MOBS[obj.Name] then
 		local root = raidRoot(obj)
-		return root ~= nil and (root.Position - PIRATE_RAID_CENTER).Magnitude <= 1000
+		return root ~= nil and (root.Position - PIRATE_RAID_CENTER).Magnitude <= RAID_CASTLE_RADIUS
 	end
-	-- Kasumi: bat ky enemy con song nao trong 2000 studs quanh castle (tru Wraith)
-	if seaName() ~= "Sea 2" or obj.Name:find("Wraith") then
+	-- con tanky (nhan trai) ten khac: bat ky enemy con song quanh castle, tru Wraith.
+	-- Castle on the Sea nam o Sea 3 nen chi ap dung o Sea 3 (giong World3 cua Kasumi).
+	if seaName() ~= "Sea 3" or obj.Name:find("Wraith") then
 		return false
 	end
 	local root = obj:FindFirstChild("HumanoidRootPart")
@@ -1982,6 +2080,9 @@ end
 
 -- Kiem tra raid ton tai (khong phu thuoc toggle auto danh)
 local function hasPirateRaid()
+	if raidMsgOn("castle") then
+		return true
+	end
 	for _, obj in ipairs(raidChildren()) do
 		if castleRaidObject(obj) then
 			return true
@@ -1991,6 +2092,9 @@ local function hasPirateRaid()
 end
 
 local function hasFactoryRaid()
+	if raidMsgOn("factory") then
+		return true
+	end
 	for _, obj in ipairs(raidChildren()) do
 		if factoryRaidObject(obj) then
 			return true
@@ -2755,26 +2859,34 @@ task.spawn(function()
 				notifiedFruits[obj] = nil
 			end
 		end
-		-- Raid ưu tiên hơn nhặt fruit; trong fruit thì tự nhiên trước player drop
-		local raidBusy = (state.AutoPirateRaid or state.AutoFactoryRaid) and os.clock() < raidHoldUntil
+		-- Raid ưu tiên hơn nhặt fruit: đang có raid thì không đi nhặt trái
+		local raidOn = state.AutoPirateRaid or state.AutoFactoryRaid
+		local raidBusy = raidOn and (raidActive or os.clock() < raidHoldUntil)
 		if state.Kaitun and not lock and plr.Character and not raidBusy then
 			local obj, part = findNearestFruit()
 			if obj then
-				lastFruitSeen = os.clock()
-				local name = obj:GetAttribute("OriginalName") or obj.Name
-				if state.AutoFind then
-					lock = true
-					local ok, err = pcall(collectStep, obj, part, name)
-					lock = false
-					if not ok then
-						mutedError(err)
+				-- quét lại raid ngay trước khi đi nhặt: cờ raidActive có thể cũ 0.5s
+				if raidOn then
+					raidActive = findRaidTarget() ~= nil
+					raidBusy = raidActive
+				end
+				if not raidBusy then
+					lastFruitSeen = os.clock()
+					local name = obj:GetAttribute("OriginalName") or obj.Name
+					if state.AutoFind then
+						lock = true
+						local ok, err = pcall(collectStep, obj, part, name)
+						lock = false
+						if not ok then
+							mutedError(err)
+						end
+					elseif not notifiedFruits[obj] then
+						notifiedFruits[obj] = true
+						local rarity = getRarity(name)
+						setStatus("Thấy " .. baseName(name) .. " (" .. rarity .. ") — không tween")
+						notifyUI("🍎 Phát hiện trái", baseName(name) .. " (" .. rarity .. ")", "Info")
+						webhookFruit(name, "found")
 					end
-				elseif not notifiedFruits[obj] then
-					notifiedFruits[obj] = true
-					local rarity = getRarity(name)
-					setStatus("Thấy " .. baseName(name) .. " (" .. rarity .. ") — không tween")
-					notifyUI("🍎 Phát hiện trái", baseName(name) .. " (" .. rarity .. ")", "Info")
-					webhookFruit(name, "found")
 				end
 			end
 		end
@@ -2871,10 +2983,13 @@ end)
 task.spawn(function()
 	while Window.Alive do
 		task.wait(0.5)
-		if state.Kaitun and (state.AutoPirateRaid or state.AutoFactoryRaid) and not lock then
+		if state.Kaitun and (state.AutoPirateRaid or state.AutoFactoryRaid) then
 			local ok, err = pcall(function()
+				-- quét mỗi tick kể cả khi đang giữ lock, để vòng nhặt trái biết
+				-- mà nhường đường (raid ưu tiên hơn fruit)
 				local target, kind = findRaidTarget()
-				if not target then
+				raidActive = target ~= nil
+				if not target or lock then
 					return
 				end
 				raidHoldUntil = os.clock() + RAID_HOLD
@@ -2891,6 +3006,8 @@ task.spawn(function()
 				lock = false
 				mutedError(err)
 			end
+		else
+			raidActive = false
 		end
 	end
 end)
