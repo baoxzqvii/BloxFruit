@@ -41,7 +41,6 @@ local HOP_PIRATE = "Pirate Raid (Castle)"
 local HOP_FACTORY = "Factory Raid"
 local HOP_RANDOM = "Server ngẫu nhiên"
 local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_PIRATE, HOP_FACTORY, HOP_RANDOM }
-local HOP_API = "https://kasumi-servers.kasumi-hub.workers.dev"
 local REZHUB_API = "https://rezhub.tech/api/v1/data/recent"
 local DEFAULT_SCRIPT_URL = "https://raw.githubusercontent.com/baoxzqvii/BloxFruit/refs/heads/main/KaitunFruit_Slim.lua"
 local HARVEST_NATURAL = "Fruit spawn tự nhiên"
@@ -817,23 +816,6 @@ local function harvestsObject(obj)
 	return table.find(list, rarity) ~= nil
 end
 
--- Loc ten trai tu API hop (vd "Fruit", "Rubber") theo loai dang chon
-local function harvestsName(name)
-	if type(name) ~= "string" or name == "" then
-		return true
-	end
-	local mode = state.HarvestType or HARVEST_BOTH
-	if isNaturalFruitName(name) then
-		return mode ~= HARVEST_DROPPED
-	end
-	if mode == HARVEST_NATURAL then
-		return false
-	end
-	local rarity = getRarity(name)
-	local list = type(state.DropRarities) == "table" and state.DropRarities or {}
-	return table.find(list, rarity) ~= nil
-end
-
 local function hasHarvestFruit()
 	for _, obj in ipairs(workspace:GetChildren()) do
 		if (obj:IsA("Tool") or obj:IsA("Model")) and harvestsObject(obj) and fruitPart(obj) then
@@ -1283,7 +1265,7 @@ local function fetchServers()
 			or ReplicatedStorage:WaitForChild("__ServerBrowser", 15)
 	end)
 	if okBrowser and browser then
-		-- Kasumi/RealKid deu doc danh sach bang InvokeServer("list")
+		-- RealKid cung doc danh sach bang InvokeServer("list")
 		for _ = 1, 3 do
 			local okList, data = pcall(function()
 				return browser:InvokeServer("list")
@@ -1375,73 +1357,6 @@ local function noteRecent(id)
 	for _, v in ipairs(state.RecentServers) do
 		recentSet[v] = true
 	end
-end
-
--- Kasumi server API: target=nil lay tat ca server da duoc report (co startedAt)
-local function hopApiServers(target, soon)
-	if not requestFn then
-		return nil
-	end
-	local url = HOP_API .. "/servers?placeId=" .. tostring(game.PlaceId)
-	if target then
-		url = url .. "&target=" .. HttpService:UrlEncode(target)
-	end
-	if soon then
-		url = url .. "&soon=1"
-	end
-	local ok, res = pcall(function()
-		return requestFn({
-			Url = url,
-			Method = "GET",
-			Headers = { ["Accept"] = "application/json" },
-		})
-	end)
-	if not ok or type(res) ~= "table" or (type(res.Body) ~= "string" and type(res.Body) ~= "table") then
-		return nil
-	end
-	local data
-	if type(res.Body) == "table" then
-		data = res.Body
-	else
-		local ok2, decoded = pcall(function()
-			return HttpService:JSONDecode(res.Body)
-		end)
-		if not ok2 then
-			return nil
-		end
-		data = decoded
-	end
-	if type(data) ~= "table" or data.error ~= nil then
-		return nil
-	end
-	local source = type(data.servers) == "table" and data.servers or data
-	local list = {}
-	local function add(id, e)
-		if type(id) ~= "string" or id == "" then
-			return
-		end
-		if type(e) ~= "table" then
-			e = {}
-		end
-		list[#list + 1] = {
-			id = id,
-			placeId = tonumber(e.placeId) or tonumber(e.place_id) or game.PlaceId,
-			playing = tonumber(e.player_count) or tonumber(e.Count) or tonumber(e.players) or 0,
-			maxPlayers = tonumber(e.MaxPlayers) or tonumber(e.maxPlayers) or 12,
-			wait = tonumber(e.wait),
-			age = tonumber(e.age),
-			startedAt = tonumber(e.startedAt) or tonumber(e.started_at) or tonumber(e.startTime),
-			name = type(e.name) == "string" and e.name or nil,
-		}
-	end
-	for key, value in pairs(source) do
-		if type(key) == "string" then
-			add(key, value)
-		elseif type(value) == "table" then
-			add(value.jobId or value.JobId or value.id, value)
-		end
-	end
-	return list
 end
 
 -- Rezhub API: server dang co trai + ten trai (jobId that, teleport qua __ServerBrowser)
@@ -1550,7 +1465,7 @@ local function pickRezhubCategory(category)
 end
 
 local function pickServer()
-	-- Loai Fruit: uu tien rezhub (co ten trai + jobId that), roi Kasumi
+	-- Loai Fruit: uu tien rezhub (co ten trai + jobId that)
 	if state.HopMode == HOP_FRUIT then
 		local rezhub = fetchRezhubFruits()
 		if rezhub and #rezhub > 0 then
@@ -1566,30 +1481,6 @@ local function pickServer()
 			end
 			if #pool > 0 then
 				return pool[1]
-			end
-		end
-
-		local apiList = hopApiServers("Fruits", false)
-		if not (apiList and #apiList > 0) then
-			apiList = hopApiServers("AllFruits", false)
-		end
-		if apiList and #apiList > 0 then
-			table.sort(apiList, function(a, b)
-				return (tonumber(a.age) or 0) < (tonumber(b.age) or 0)
-			end)
-			local pool = filterCandidates(apiList, false)
-			if #pool == 0 then
-				pool = filterCandidates(apiList, true)
-			end
-			-- API co ten trai (nhu menu hop RealKid): uu tien server dung loai trai dang chon
-			local matched = {}
-			for _, s in ipairs(pool) do
-				if harvestsName(s.name) then
-					matched[#matched + 1] = s
-				end
-			end
-			if #matched > 0 then
-				return matched[1]
 			end
 		end
 	end
@@ -1608,36 +1499,9 @@ local function pickServer()
 		end
 	end
 
-	-- Loai "khả năng cao có trái": quet startedAt tu API de loc khung gio TRUOC khi join
-	if state.HopMode == HOP_CHANCE then
-		local apiList = hopApiServers(nil, false)
-		if not (apiList and #apiList > 0) then
-			apiList = hopApiServers("AllFruits", false)
-		end
-		if apiList and #apiList > 0 then
-			local nowUnix = os.time()
-			local oldest = nowUnix - 7 * 86400
-			local matched = {}
-			for _, s in ipairs(apiList) do
-				local startedAt = s.startedAt
-				if startedAt and startedAt <= nowUnix and startedAt >= oldest then
-					local uptime = nowUnix - startedAt
-					if isFruitChanceWindow(uptime) then
-						matched[#matched + 1] = s
-					end
-				end
-			end
-			local pool = filterCandidates(matched, false)
-			if #pool == 0 then
-				pool = filterCandidates(matched, true)
-			end
-			if #pool > 0 then
-				return pool[math.random(1, #pool)]
-			end
-		end
-	end
+	-- "Khả năng cao có trái": join server bất kỳ, vòng lặp hop tự check uptime trong game
 
-	-- Fallback: API khong co startedAt -> join server bat ky roi check khung gio trong server
+	-- Fallback: join server bat ky roi check khung gio trong server
 	local list = fetchServers()
 	if #list == 0 then
 		return nil, "không lấy được danh sách server (API + __ServerBrowser)"
@@ -1691,7 +1555,7 @@ local function queueReload()
 	end)
 end
 
--- Kasumi hop: dung chinh server browser cua game de teleport
+-- Server browser cua game: dung de teleport
 local function teleportServer(jobId)
 	local ok, browser = pcall(function()
 		return ReplicatedStorage:FindFirstChild("__ServerBrowser")
@@ -2405,7 +2269,7 @@ hopSec:Dropdown({
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": uptime 1h/2h/3h... + tối đa 25 phút. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
+hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": join server bất kỳ rồi check uptime, hop nếu ngoài 25 phút đầu chu kỳ. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
