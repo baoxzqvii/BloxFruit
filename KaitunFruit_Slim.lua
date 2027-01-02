@@ -39,8 +39,9 @@ local HOP_FRUIT = "Fruit (tìm trái)"
 local HOP_CHANCE = "Server khả năng cao có trái"
 local HOP_PIRATE = "Pirate Raid (Castle)"
 local HOP_FACTORY = "Factory Raid"
+local HOP_MOON = "Full Moon (Sea 3)"
 local HOP_RANDOM = "Server ngẫu nhiên"
-local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_PIRATE, HOP_FACTORY, HOP_RANDOM }
+local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_PIRATE, HOP_FACTORY, HOP_MOON, HOP_RANDOM }
 local REZHUB_API = "https://rezhub.tech/api/v1/data/recent"
 local DEFAULT_SCRIPT_URL = "https://raw.githubusercontent.com/baoxzqvii/BloxFruit/refs/heads/main/KaitunFruit_Slim.lua"
 local HARVEST_NATURAL = "Fruit spawn tự nhiên"
@@ -150,6 +151,7 @@ local DEFAULTS = {
 	NotifyUI = true,
 	AntiAfk = true,
 	RecentServers = {},
+	MoonJob = "",
 }
 
 local state = {}
@@ -1499,6 +1501,17 @@ local function pickServer()
 		end
 	end
 
+	-- Full Moon: chi join server rezhub bao dang co trang trang (Sea 3)
+	if state.HopMode == HOP_MOON then
+		local s = pickRezhubCategory("full-moon")
+		if s then
+			state.MoonJob = s.id
+			saveNow()
+			return s
+		end
+		return nil, "rezhub chưa có server Full Moon nào"
+	end
+
 	-- "Khả năng cao có trái": join server bất kỳ, vòng lặp hop tự check uptime trong game
 
 	-- Fallback: join server bat ky roi check khung gio trong server
@@ -2269,7 +2282,7 @@ hopSec:Dropdown({
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": join server bất kỳ rồi check uptime, hop nếu ngoài 25 phút đầu chu kỳ. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
+hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": join server bất kỳ rồi check uptime, hop nếu ngoài 25 phút đầu chu kỳ. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_MOON .. ": rezhub báo server đang Full Moon (Sea 3), vào rồi đứng yên không hop ra. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
@@ -2833,7 +2846,13 @@ task.spawn(function()
 							reason = "raid đã kết thúc"
 						end
 					end
-					if not shouldHop and state.HopWhenEmpty and now - lastFruitSeen >= state.HopAfterNoFruit then
+					if not shouldHop and state.HopMode == HOP_MOON and state.MoonJob ~= game.JobId
+						and now - sessionStart >= state.LoadWait + 8 then
+						shouldHop = true
+						reason = "chưa vào được server Full Moon"
+					end
+					if not shouldHop and state.HopWhenEmpty and state.HopMode ~= HOP_MOON
+						and now - lastFruitSeen >= state.HopAfterNoFruit then
 						shouldHop = true
 						reason = "không còn trái trong server"
 					end
