@@ -37,8 +37,10 @@ local plr = Players.LocalPlayer
 
 local HOP_FRUIT = "Fruit (tìm trái)"
 local HOP_CHANCE = "Server khả năng cao có trái"
+local HOP_PIRATE = "Pirate Raid (Castle)"
+local HOP_FACTORY = "Factory Raid"
 local HOP_RANDOM = "Server ngẫu nhiên"
-local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_RANDOM }
+local HOP_OPTIONS = { HOP_FRUIT, HOP_CHANCE, HOP_PIRATE, HOP_FACTORY, HOP_RANDOM }
 local HOP_API = "https://kasumi-servers.kasumi-hub.workers.dev"
 local REZHUB_API = "https://rezhub.tech/api/v1/data/recent"
 local DEFAULT_SCRIPT_URL = "https://raw.githubusercontent.com/baoxzqvii/BloxFruit/refs/heads/main/KaitunFruit_Slim.lua"
@@ -119,6 +121,7 @@ local DEFAULTS = {
 	MaxPlayers = 12,
 	AutoLoad = false,
 	ScriptUrl = "",
+	Icon = "",
 	AutoPirateRaid = false,
 	AutoFactoryRaid = false,
 	WeaponType = "Melee",
@@ -279,6 +282,8 @@ local fruitListAt = 0
 local uptimeWarned = false
 local ignoredFruits = {}
 local harvestSeenAt = nil
+local raidHoldUntil = 0
+local raidEventSeenAt = nil
 
 for _, id in ipairs(state.RecentServers or {}) do
 	recentSet[id] = true
@@ -1428,12 +1433,12 @@ local function splitFruitNames(name)
 	return out
 end
 
-local function fetchRezhubFruits()
+local function fetchRezhub(category)
 	if not requestFn then
 		return nil
 	end
 	local url = REZHUB_API .. "?placeId=" .. tostring(game.PlaceId)
-		.. "&category=blox-fruit&limit=500"
+		.. "&category=" .. tostring(category) .. "&limit=500"
 	local ok, res = pcall(function()
 		return requestFn({
 			Url = url,
@@ -1463,7 +1468,7 @@ local function fetchRezhubFruits()
 	local list = {}
 	for _, e in ipairs(data.data) do
 		if type(e) == "table"
-			and e.category == "blox-fruit"
+			and e.category == category
 			and type(e.jobId) == "string"
 			and tostring(e.placeId) == tostring(game.PlaceId) then
 			local createdAt = type(e.createdAt) == "string" and e.createdAt or ""
@@ -1489,6 +1494,10 @@ local function fetchRezhubFruits()
 	return list
 end
 
+local function fetchRezhubFruits()
+	return fetchRezhub("blox-fruit")
+end
+
 local function filterCandidates(list, includeRecent)
 	local out = {}
 	local maxP = tonumber(state.MaxPlayers) or 12
@@ -1501,6 +1510,21 @@ local function filterCandidates(list, includeRecent)
 		end
 	end
 	return out
+end
+
+local function pickRezhubCategory(category)
+	local list = fetchRezhub(category)
+	if not list or #list == 0 then
+		return nil
+	end
+	local pool = filterCandidates(list, false)
+	if #pool == 0 then
+		pool = filterCandidates(list, true)
+	end
+	if #pool == 0 then
+		return nil
+	end
+	return pool[1]
 end
 
 local function pickServer()
@@ -1545,6 +1569,20 @@ local function pickServer()
 			if #matched > 0 then
 				return matched[1]
 			end
+		end
+	end
+
+	-- Server raid: rezhub category raid-castle / factory
+	if state.HopMode == HOP_PIRATE then
+		local s = pickRezhubCategory("raid-castle")
+		if s then
+			return s
+		end
+	end
+	if state.HopMode == HOP_FACTORY then
+		local s = pickRezhubCategory("factory")
+		if s then
+			return s
 		end
 	end
 
@@ -1903,6 +1941,51 @@ local function findRaidTarget()
 	return best, bestKind
 end
 
+-- Kiem tra raid ton tai (khong phu thuoc toggle auto danh)
+local function hasPirateRaid()
+	local function nearCastle(obj)
+		if not PIRATE_RAID_MOBS[obj.Name] or not obj.Parent or not raidAlive(obj) then
+			return false
+		end
+		local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart", true)
+		return root ~= nil and (root.Position - PIRATE_RAID_CENTER).Magnitude <= 1000
+	end
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, obj in ipairs(enemies:GetChildren()) do
+			if nearCastle(obj) then
+				return true
+			end
+		end
+	end
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if nearCastle(obj) then
+			return true
+		end
+		if obj.Name == "PirateBrigade" or obj.Name == "PirateGrandBrigade" then
+			local engine = obj:FindFirstChild("Engine")
+			local health = obj:FindFirstChild("Health")
+			if engine and (health == nil or health.Value > 0) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function hasFactoryRaid()
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, obj in ipairs(enemies:GetChildren()) do
+			if (obj.Name == "Core" or obj.Name == "Factory Core") and raidAlive(obj) then
+				return true
+			end
+		end
+	end
+	local core = workspace:FindFirstChild("Core")
+	return core ~= nil and raidAlive(core)
+end
+
 local SKILL_KEYS = {
 	Melee = { "Z", "X", "C" },
 	Sword = { "Z", "X" },
@@ -2008,6 +2091,46 @@ Window = RealKidUI:CreateWindow({
 	AutoOpen = true,
 	Effects = false,
 })
+
+-- Doi icon logo + nut mo menu (FAB)
+local DEFAULT_ICON = "rbxassetid://96220014754961"
+local iconLabels = {}
+local function collectIconLabels()
+	iconLabels = {}
+	if not (Window and Window.Gui) then
+		return
+	end
+	for _, inst in ipairs(Window.Gui:GetDescendants()) do
+		if inst:IsA("ImageLabel") and inst.Image == DEFAULT_ICON then
+			table.insert(iconLabels, inst)
+		end
+	end
+end
+local function resolveIcon(asset)
+	if type(asset) ~= "string" or asset == "" then
+		return DEFAULT_ICON
+	end
+	if asset:match("^rbxassetid://") or asset:match("^rbxasset://") or asset:match("^rbxthumb://") then
+		return asset
+	end
+	-- Cho phep dung file local neu executor ho tro getcustomasset
+	if type(getcustomasset) == "function" then
+		local ok, res = pcall(getcustomasset, asset)
+		if ok and type(res) == "string" and res ~= "" then
+			return res
+		end
+	end
+	return asset
+end
+
+local function applyIcon(asset)
+	local target = resolveIcon(asset)
+	for _, inst in ipairs(iconLabels) do
+		if inst.Parent then
+			inst.Image = target
+		end
+	end
+end
 
 -- ---------- Tab Kaitun ----------
 local kaitunTab = Window:AddTab({ Name = "Kaitun", Icon = "✦" })
@@ -2209,10 +2332,27 @@ hopSec:Dropdown({
 	Callback = function(v)
 		state.HopMode = v
 		harvestSeenAt = nil
+		raidEventSeenAt = nil
+		raidHoldUntil = 0
+		local raidFlag = v == HOP_PIRATE and "auto_pirate_raid"
+			or (v == HOP_FACTORY and "auto_factory_raid" or nil)
+		if raidFlag then
+			local ctrl = RealKidUI.Controls[raidFlag]
+			if ctrl then
+				ctrl:Set(true)
+			else
+				if v == HOP_PIRATE then
+					state.AutoPirateRaid = true
+				else
+					state.AutoFactoryRaid = true
+				end
+				save()
+			end
+		end
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": server rezhub báo có trái (lọc theo độ hiếm đã chọn), fallback Kasumi. " .. HOP_CHANCE .. ": server có uptime 1h, 2h, 3h... + tối đa 25 phút (trái chưa despawn). " .. HOP_RANDOM .. ": hop server bất kỳ còn chỗ." })
+hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": uptime 1h/2h/3h... + tối đa 25 phút. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
@@ -2283,6 +2423,7 @@ raidSec:Toggle({
 	Name = "Tự đánh Pirate Raid",
 	Desc = "Đánh hải tặc ở Castle on the Sea (rớt random fruit cho hit cuối)",
 	Default = state.AutoPirateRaid,
+	Flag = "auto_pirate_raid",
 	Callback = function(v)
 		state.AutoPirateRaid = v
 		save()
@@ -2292,6 +2433,7 @@ raidSec:Toggle({
 	Name = "Tự đánh Factory Raid",
 	Desc = "Phá Core ở nhà máy Second Sea (rớt random fruit cho top damage)",
 	Default = state.AutoFactoryRaid,
+	Flag = "auto_factory_raid",
 	Callback = function(v)
 		state.AutoFactoryRaid = v
 		save()
@@ -2426,6 +2568,21 @@ reloadSec:Label({
 	Name = "Chỉ cần bật Auto Load Script. Để trống URL = tự dùng bản Slim trên GitHub; nhập URL nếu muốn chạy bản khác.",
 })
 
+local iconSec = scriptTab:Section("Icon menu")
+iconSec:Textbox({
+	Name = "Icon (rbxassetid)",
+	Default = state.Icon,
+	Placeholder = "rbxassetid://... (trống = mặc định)",
+	Callback = function(v)
+		state.Icon = tostring(v or ""):match("^%s*(.-)%s*$")
+		applyIcon(state.Icon)
+		save()
+	end,
+})
+iconSec:Label({
+	Name = "Đổi icon logo + nút mở menu. Nhập rbxassetid://..., hoặc tên file trong workspace nếu executor có getcustomasset. Để trống = mặc định.",
+})
+
 local miscSec = scriptTab:Section("Khác")
 miscSec:Toggle({
 	Name = "Anti AFK",
@@ -2454,6 +2611,11 @@ miscSec:Button({
 
 -- ---------- Tab giao diện (UI gốc của RealKid) ----------
 Window:AddSettingsTab({ Name = "Giao diện" })
+
+collectIconLabels()
+if state.Icon ~= "" then
+	applyIcon(state.Icon)
+end
 
 -- ============================================================
 -- Runtime loops
@@ -2610,14 +2772,30 @@ end)
 task.spawn(function()
 	while Window.Alive do
 		task.wait(1)
-		if state.Kaitun and state.AutoRandom and os.clock() >= randomNext then
+		if state.Kaitun and state.AutoRandom and os.clock() >= randomNext
+			and not lock and not hopping and os.clock() >= raidHoldUntil then
 			local interval = math.max(30, tonumber(state.RandomInterval) or 300)
-			local ok, msg, retry = doRandomFruit()
+			local ok, msg, retry
+			lock = true
+			local callOk, callErr = pcall(function()
+				for _ = 1, 3 do
+					ok, msg, retry = doRandomFruit()
+					if not (ok and msg == "moving") then
+						break
+					end
+					task.wait(0.5)
+				end
+			end)
+			lock = false
 			local waitFor
-			if ok and msg == "moving" then
-				waitFor = 1
+			if not callOk then
+				waitFor = 30
+				mutedError(callErr)
+			elseif ok and msg == "moving" then
+				waitFor = 2
 			elseif ok then
 				waitFor = interval
+				lastFruitSeen = os.clock()
 				notifyUI("🎲 Random fruit", "Đã roll: " .. tostring(msg), "Info")
 			else
 				waitFor = tonumber(retry) or 30
@@ -2638,6 +2816,7 @@ task.spawn(function()
 				if not target then
 					return
 				end
+				raidHoldUntil = os.clock() + 30
 				if state.RaidNotify and os.clock() - (raidNotifyAt[kind] or 0) > 120 then
 					raidNotifyAt[kind] = os.clock()
 					notifyUI("⚔️ Phát hiện raid", kind, "Warn")
@@ -2688,13 +2867,33 @@ task.spawn(function()
 							reason = "ngoài khung trái (" .. fruitCycleText(uptime) .. ")"
 						end
 					end
-				if not shouldHop and state.HopWhenEmpty and now - lastFruitSeen >= state.HopAfterNoFruit then
-					shouldHop = true
-					reason = "không còn trái trong server"
-				end
-				if shouldHop then
-					doHop(reason)
-				end
+					if not shouldHop and (state.HopMode == HOP_PIRATE or state.HopMode == HOP_FACTORY) then
+						local present = (state.HopMode == HOP_PIRATE and hasPirateRaid())
+							or (state.HopMode == HOP_FACTORY and hasFactoryRaid())
+						if present then
+							raidEventSeenAt = now
+							raidHoldUntil = now + 30
+						elseif not raidEventSeenAt then
+							if now - sessionStart >= state.LoadWait + 8 then
+								shouldHop = true
+								reason = "server không có raid"
+							end
+						elseif now - raidEventSeenAt >= 30 then
+							shouldHop = true
+							reason = "raid đã kết thúc"
+						end
+					end
+					if not shouldHop and state.HopWhenEmpty and now - lastFruitSeen >= state.HopAfterNoFruit then
+						shouldHop = true
+						reason = "không còn trái trong server"
+					end
+					-- dang danh raid / moi xong raid -> khong hop
+					if raidHoldUntil > now then
+						shouldHop = false
+					end
+					if shouldHop then
+						doHop(reason)
+					end
 			end
 		end
 	end
