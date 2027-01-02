@@ -135,6 +135,8 @@ local DEFAULTS = {
 	AutoLoad = false,
 	ScriptUrl = "",
 	Icon = "",
+	RaidHopAt = 0,
+	RaidHopMode = "",
 	AutoPirateRaid = false,
 	AutoFactoryRaid = false,
 	WeaponType = "Melee",
@@ -297,6 +299,14 @@ local ignoredFruits = {}
 local harvestSeenAt = nil
 local raidHoldUntil = 0
 local raidEventSeenAt = nil
+
+-- Vua hop theo server raid: tin bao cao rezhub, cho raid xuat hien
+local raidTrustUntil = 0
+if state.RaidHopMode == state.HopMode
+	and type(state.RaidHopAt) == "number"
+	and os.time() - state.RaidHopAt <= 180 then
+	raidTrustUntil = os.clock() + 90
+end
 
 for _, id in ipairs(state.RecentServers or {}) do
 	recentSet[id] = true
@@ -1478,6 +1488,7 @@ local function fetchRezhub(category)
 		return nil
 	end
 	local cutoff = os.date("!%Y-%m-%dT%H:%M:%S", os.time() - 1200)
+	local freshOnly = category == "blox-fruit"
 	local list = {}
 	for _, e in ipairs(data.data) do
 		if type(e) == "table"
@@ -1485,7 +1496,7 @@ local function fetchRezhub(category)
 			and type(e.jobId) == "string"
 			and tostring(e.placeId) == tostring(game.PlaceId) then
 			local createdAt = type(e.createdAt) == "string" and e.createdAt or ""
-			if createdAt == "" or createdAt >= cutoff then
+			if not freshOnly or createdAt == "" or createdAt >= cutoff then
 				local playing, maxPlayers = 0, 12
 				local a, b = tostring(e.players or ""):match("(%d+)%s*/%s*(%d+)")
 				if a then
@@ -1589,12 +1600,16 @@ local function pickServer()
 	if state.HopMode == HOP_PIRATE then
 		local s = pickRezhubCategory("raid-castle")
 		if s then
+			state.RaidHopAt = os.time()
+			state.RaidHopMode = state.HopMode
 			return s
 		end
 	end
 	if state.HopMode == HOP_FACTORY then
 		local s = pickRezhubCategory("factory")
 		if s then
+			state.RaidHopAt = os.time()
+			state.RaidHopMode = state.HopMode
 			return s
 		end
 	end
@@ -1895,6 +1910,42 @@ local function attackOnce(target, tool)
 	end
 end
 
+local function getCastlePos()
+	local ok, pos = pcall(function()
+		local origin = workspace:FindFirstChild("_WorldOrigin")
+		local locs = origin and origin:FindFirstChild("Locations")
+		if not locs then
+			return nil
+		end
+		local castle = locs:FindFirstChild("Castle on the Sea")
+			or locs:FindFirstChild("Castle On The Sea")
+			or locs:FindFirstChild("Castle")
+		if not castle then
+			return nil
+		end
+		if castle:IsA("BasePart") then
+			return castle.Position
+		end
+		local okCf, cf = pcall(function()
+			return castle.CFrame
+		end)
+		if okCf and typeof(cf) == "CFrame" then
+			return cf.Position
+		end
+		local okV, v = pcall(function()
+			return castle.Value
+		end)
+		if okV and typeof(v) == "CFrame" then
+			return v.Position
+		end
+		return nil
+	end)
+	if ok and typeof(pos) == "Vector3" then
+		return pos
+	end
+	return PIRATE_RAID_CENTER
+end
+
 local function findRaidTarget()
 	local _, hrp = characterParts()
 	if not hrp then
@@ -1923,12 +1974,20 @@ local function findRaidTarget()
 			end
 		end
 		consider(workspace:FindFirstChild("Core"), "Factory Raid")
+		if state.HopMode == HOP_FACTORY then
+			local map = workspace:FindFirstChild("Map")
+			if map then
+				consider(map:FindFirstChild("Core", true), "Factory Raid")
+				consider(map:FindFirstChild("Factory Core", true), "Factory Raid")
+			end
+		end
 	end
 	if state.AutoPirateRaid then
+		local castlePos = getCastlePos()
 		local function considerPirate(obj)
 			if PIRATE_RAID_MOBS[obj.Name] then
 				local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart", true)
-				if root and (root.Position - PIRATE_RAID_CENTER).Magnitude <= 1000 then
+				if root and (root.Position - castlePos).Magnitude <= 1500 then
 					consider(obj, "Pirate Raid")
 				end
 			end
@@ -1956,23 +2015,26 @@ end
 
 -- Kiem tra raid ton tai (khong phu thuoc toggle auto danh)
 local function hasPirateRaid()
-	local function nearCastle(obj)
+	local center = getCastlePos()
+	local count = 0
+	local function check(obj)
 		if not PIRATE_RAID_MOBS[obj.Name] or not obj.Parent or not raidAlive(obj) then
 			return false
 		end
+		count += 1
 		local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart", true)
-		return root ~= nil and (root.Position - PIRATE_RAID_CENTER).Magnitude <= 1000
+		return root ~= nil and (root.Position - center).Magnitude <= 1500
 	end
 	local enemies = workspace:FindFirstChild("Enemies")
 	if enemies then
 		for _, obj in ipairs(enemies:GetChildren()) do
-			if nearCastle(obj) then
+			if check(obj) then
 				return true
 			end
 		end
 	end
 	for _, obj in ipairs(workspace:GetChildren()) do
-		if nearCastle(obj) then
+		if check(obj) then
 			return true
 		end
 		if obj.Name == "PirateBrigade" or obj.Name == "PirateGrandBrigade" then
@@ -1983,7 +2045,8 @@ local function hasPirateRaid()
 			end
 		end
 	end
-	return false
+	-- horde rat nhieu mob raid -> coi nhu raid (map moi lech toa do)
+	return count >= 10
 end
 
 local function hasFactoryRaid()
@@ -1996,7 +2059,17 @@ local function hasFactoryRaid()
 		end
 	end
 	local core = workspace:FindFirstChild("Core")
-	return core ~= nil and raidAlive(core)
+	if core and raidAlive(core) then
+		return true
+	end
+	local map = workspace:FindFirstChild("Map")
+	if map then
+		local c = map:FindFirstChild("Core", true) or map:FindFirstChild("Factory Core", true)
+		if c and raidAlive(c) then
+			return true
+		end
+	end
+	return false
 end
 
 local SKILL_KEYS = {
@@ -2365,7 +2438,7 @@ hopSec:Dropdown({
 		save()
 	end,
 })
-hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": uptime 1h/2h/3h... + tối đa 25 phút. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo đang có raid, tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
+hopSec:Label({ Name = HOP_FRUIT .. ": rezhub báo có trái (lọc độ hiếm đã chọn). " .. HOP_CHANCE .. ": uptime 1h/2h/3h... + tối đa 25 phút. " .. HOP_PIRATE .. " / " .. HOP_FACTORY .. ": rezhub báo raid, ưu tiên báo mới nhất (không lọc 20 phút), tự bật đánh raid tương ứng. " .. HOP_RANDOM .. ": server bất kỳ còn chỗ." })
 hopSec:Toggle({
 	Name = "Tự động hop",
 	Desc = "Hop khi server sai loại hoặc đã quét xong",
@@ -2887,7 +2960,10 @@ task.spawn(function()
 							raidEventSeenAt = now
 							raidHoldUntil = now + 30
 						elseif not raidEventSeenAt then
-							if now - sessionStart >= state.LoadWait + 8 then
+							if now < raidTrustUntil then
+								-- rezhub vua bao co raid: cho raid replicate thay vi hop ngay
+								raidHoldUntil = math.max(raidHoldUntil, raidTrustUntil)
+							elseif now - sessionStart >= state.LoadWait + 8 then
 								shouldHop = true
 								reason = "server không có raid"
 							end
