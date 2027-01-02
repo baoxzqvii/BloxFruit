@@ -64,12 +64,16 @@ local PIRATE_RAID_MOBS = {
 }
 local RARITY_ORDER = { "Common", "Uncommon", "Rare", "Legendary", "Mythical" }
 local FRUIT_NAMES = {
-	"Rocket", "Spin", "Blade", "Spring", "Bomb", "Smoke", "Spike", "Flame",
-	"Falcon", "Ice", "Sand", "Dark", "Diamond", "Light", "Rubber", "Barrier",
-	"Magma", "Door", "Chop", "String", "Revolver", "Ghost", "Rumble", "Quake",
-	"Buddha", "Love", "Spider", "Sound", "Phoenix", "Portal", "Pain", "Blizzard",
-	"Gravity", "Dough", "Shadow", "Venom", "Control", "Gas", "Yeti", "T-Rex",
-	"Mammoth", "Dragon", "Leopard", "Kitsune", "Spirit",
+	"Rocket", "Spin", "Blade", "Spring", "Bomb", "Smoke", "Spike",
+	"Flame", "Ice", "Sand", "Dark", "Eagle", "Diamond",
+	"Light", "Rubber", "Ghost", "Magma",
+	"Quake", "Buddha", "Love", "Creation", "Spider", "Sound", "Phoenix", "Portal",
+	"Lightning", "Pain", "Blizzard",
+	"Gravity", "Mammoth", "T-Rex", "Dough", "Shadow", "Gas", "Spirit", "Tiger",
+	"Yeti", "Magnet", "Venom", "Kitsune", "Control", "Dragon",
+	-- unavailable nhung van co the xuat hien / bi drop
+	"Kilo", "Chop", "Falcon", "Revive", "Barrier", "Door", "String", "Rumble",
+	"Paw", "Soul", "Leopard", "Meme",
 }
 local RARITY_COLOR = {
 	Common = 0x9AA0A6,
@@ -81,19 +85,28 @@ local RARITY_COLOR = {
 }
 
 -- Dung khi khong require duoc module FruitInfo cua game (chi la fallback)
+-- Theo wiki Blox Fruits (42 trai hien tai + trai unavailable van co the drop)
 local FALLBACK_RARITY = {
+	-- Common
 	Rocket = "Common", Spin = "Common", Blade = "Common", Spring = "Common",
-	Bomb = "Common", Smoke = "Common", Spike = "Common", Flame = "Common",
-	Falcon = "Uncommon", Ice = "Uncommon", Sand = "Uncommon", Dark = "Uncommon",
-	Diamond = "Uncommon", Light = "Uncommon", Rubber = "Uncommon", Barrier = "Uncommon",
-	Magma = "Uncommon", Door = "Uncommon", Chop = "Uncommon",
-	String = "Rare", Revolver = "Rare", Ghost = "Rare", Rumble = "Rare", Quake = "Rare",
-	Buddha = "Rare", Love = "Rare", Spider = "Rare", Sound = "Rare", Phoenix = "Rare",
-	Portal = "Rare", Pain = "Rare", Blizzard = "Rare",
-	Gravity = "Legendary", Dough = "Legendary", Shadow = "Legendary", Venom = "Legendary",
-	Control = "Legendary", Gas = "Legendary", Yeti = "Legendary", ["T-Rex"] = "Legendary",
-	Mammoth = "Legendary",
-	Dragon = "Mythical", Leopard = "Mythical", Kitsune = "Mythical", Spirit = "Mythical",
+	Bomb = "Common", Smoke = "Common", Spike = "Common", Kilo = "Common", Chop = "Common",
+	-- Uncommon
+	Flame = "Uncommon", Ice = "Uncommon", Sand = "Uncommon", Dark = "Uncommon",
+	Eagle = "Uncommon", Diamond = "Uncommon", Falcon = "Uncommon", Revive = "Uncommon",
+	-- Rare
+	Light = "Rare", Rubber = "Rare", Ghost = "Rare", Magma = "Rare",
+	Barrier = "Rare", Door = "Rare",
+	-- Legendary
+	Quake = "Legendary", Buddha = "Legendary", Love = "Legendary", Creation = "Legendary",
+	Spider = "Legendary", Sound = "Legendary", Phoenix = "Legendary", Portal = "Legendary",
+	Lightning = "Legendary", Pain = "Legendary", Blizzard = "Legendary",
+	String = "Legendary", Rumble = "Legendary", Paw = "Legendary",
+	-- Mythical
+	Gravity = "Mythical", Mammoth = "Mythical", ["T-Rex"] = "Mythical", Dough = "Mythical",
+	Shadow = "Mythical", Gas = "Mythical", Spirit = "Mythical", Tiger = "Mythical",
+	Yeti = "Mythical", Magnet = "Mythical", Venom = "Mythical", Kitsune = "Mythical",
+	Control = "Mythical", Dragon = "Mythical", Soul = "Mythical", Leopard = "Mythical",
+	Meme = "Mythical",
 }
 
 local CFG_FILE = "KaitunFruit_Config.json"
